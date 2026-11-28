@@ -1,0 +1,22 @@
+# Example Docker Compose setup. Copy to docker-compose.yml and adjust as needed.
+# WARNING: the control panel has NO authentication. The host-side port is
+# published on 127.0.0.1 only; do not change it to 0.0.0.0 on an untrusted network.
+services:
+  control-panel:
+    build: .
+    image: zerrkit-control-panel:local
+    container_name: zerrkit-control-panel
+    restart: unless-stopped
+    # --host 0.0.0.0 is required so Docker's port publishing can reach the app.
+    command: ["python", "control_panel/app.py", "--host", "0.0.0.0", "--port", "8765"]
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      ZBCP_VERBOSE: "0"
+      # CONTROL_PANEL_PORT: "8765"
+    volumes:
+      # Persist the SQLite database, service logs and app logs across rebuilds.
+      - ./runtime:/app/runtime
+      - ./logs:/app/logs
+      # Optional: mount a host plugins/ directory to keep installed plugins.
+      # - ./plugins:/app/plugins

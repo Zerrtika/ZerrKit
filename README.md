@@ -1,0 +1,120 @@
+# ZerrKit - Power User Toolkit
+
+A modular toolkit for power users with a growing number of extensions/plugins.
+Its local core is a Sanic web app (Python 3.10+; dependencies: Sanic and loguru)
+for checking host services and controlling the extensions that run them. It detects
+the host OS, only runs compatible extensions, and keeps settings in a local
+SQLite database. There is **no authentication** — it binds to `127.0.0.1` by
+default.
+
+## Features
+
+- **Modular, plugin-driven design** — the core is a shell for extensions. Add
+  capabilities from the built-in marketplace with a **one-click Install**, or
+  upload a `.zip` at `/plugins/install`. Enable, disable, configure and
+  uninstall plugins at any time.
+- Host OS detection and PATH requirement checks; only compatible plugins can be
+  installed or enabled.
+- Homepage widgets with live service status and Start / Restart / Stop, details
+  and on-demand service logs.
+- Plugin-contributed pages, sidebar groups and template hooks; System Monitor
+  adds `/resources`, `/processes` and the CPU/RAM navbar badge.
+- Core tooling: AI Manager, an app log viewer, settings and a maintenance page
+  that checks this repository for updates.
+- Console menu (TUI) and tkinter desktop GUI, both with start / stop / restart,
+  update and set-IP actions; optional Docker setup and a small POSIX fallback.
+- Single-file Windows executables built with `build.bat` (`Zerrkit.exe` for the
+  TUI/server, `ZerrkitGUI.exe` for the GUI).
+
+## Available plugins
+
+| Plugin | What it adds |
+| --- | --- |
+| **SimpleReverseProxy** | A configurable local reverse proxy. Set source and target addresses on its Configure page before starting. |
+| **System Monitor** | `/resources`, `/processes`, `/api/app-usage` and the live CPU/RAM navbar badge. |
+| **Win11GamingToolkit** | Windows 11 tweaks, libraries/services/telemetry controls, DNS latency checker and a per-process performance meter — all in one sidebar dropdown. |
+
+Install any of them from `/plugins/marketplace` in one click. Older Windows
+gaming plugins (Win11GamingTweaker, Win11DNSChecker and
+Win11GamingPerformaneMeter) are merged into Win11GamingToolkit automatically.
+
+## Install
+
+Pick one of the three options below. They all share the same SQLite state, bind
+to `127.0.0.1` by default and have **no authentication**.
+
+### From source
+
+1. Install Python 3.10+ and the runtime dependencies:
+   `python -m pip install -r requirements.txt` (a root `.venv` is used if present).
+2. Start a front end:
+   - Windows: `run.bat` (console TUI) or `run_gui.bat` (desktop GUI).
+   - macOS/Linux: `chmod +x run.sh run_gui.sh` once, then `./run.sh` or
+     `./run_gui.sh` (the GUI needs tkinter).
+   - Add `--verbose` / `-v` to mirror logs to the console.
+   - Or skip the front end: `python control_panel/app.py --port 8765`.
+3. Open <http://127.0.0.1:8765>. A port can be passed as the first argument to
+   the launchers (default `8765`).
+4. For marketplace plugins, keep `zerrkit_plugins` as a sibling folder
+   (override with `ZBCP_PLUGINS_ROOT`), or upload archives at `/plugins/install`.
+
+### Via executable
+
+1. On Windows, run `build.bat` to create `dist\Zerrkit.exe` and
+   `dist\ZerrkitGUI.exe`, each with a Desktop shortcut. PyInstaller is installed
+   automatically and is build-only (not a runtime dependency).
+2. `Zerrkit.exe` opens the TUI; `Zerrkit.exe --server --port 8765` runs only the
+   HTTP server, `--gui` opens the GUI; `ZerrkitGUI.exe` opens the GUI directly.
+   The GUI exe is windowed, so no console window appears.
+3. Open <http://127.0.0.1:8765>. Templates, static assets and the version file
+   are bundled inside the exe, while the DB, logs and plugins live beside it
+   (`ZBCP_DATA_DIR` and `ZBCP_PLUGINS_ROOT` move those roots).
+
+### Docker
+
+1. Run `docker compose -f docker-compose.example.yml up --build` (or build the
+   provided `Dockerfile` yourself).
+2. The app binds `0.0.0.0` inside the container so Docker can publish the port;
+   Compose maps it to the **host's loopback only** and mounts `runtime/` and
+   `logs/` for persistence.
+3. There is no authentication — never expose the published port publicly.
+   Plugin processes started from the UI run inside the container and cannot
+   control the host OS.
+
+Full guides are in [`docs/README.md`](docs/README.md).
+
+## Roadmap
+
+Planned directions for the toolkit (not yet available):
+
+- **Multi-host management** — register several hosts and control them from one
+  panel.
+- **Reverse proxy management** — manage multiple routes and proxy instances
+  without editing each plugin by hand.
+- **Docker container management** — list, start, stop and inspect containers.
+- **Docker Compose management** — deploy and update compose-defined stacks.
+- **Firewall management** — inspect and change firewall rules/profiles.
+- **Core Linux system management** — services, packages, logs and system
+  settings on Linux hosts.
+
+## Support the creator
+
+- Star the project: <https://github.com/Zerrtika/ZerrKit>
+- Tip me plz :3 [Ko-fi](https://ko-fi.com/zerrtika)
+
+| Crypto | Address |
+| :---: | :---: |
+| BTC | bc1qu3rzhwv9cmjwnwzvtfha53lkp4euelr6smnqns |
+| ETH | 0x6D6102e7182f3a88C9F06825FdAE3528Fd28Adf3 |
+| LTC | ltc1qymx5ke9yw8jk4nkhh375lzmgt9pr6638s4duys |
+| TRX | TGnjQswh6xAFPc97FXvf11E9sZsY94S9UG |
+| SOL | GPXuRM3aM3st3r27LdGosX7wKhceSHNNchQK2HmD15Rf |
+
+## Credits
+
+- [Sanic](https://sanic.dev/) — async web framework.
+- Python standard library — SQLite, subprocess and process control.
+- [loguru](https://github.com/Delgan/loguru) — file and console logging.
+- [daisyUI 5](https://daisyui.com/) — UI component styles (vendored, no CDN).
+- [Tailwind CSS](https://tailwindcss.com/) — utility classes (vendored browser build).
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — bundled UI font.

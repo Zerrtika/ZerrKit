@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+runtime/
+logs/
+*.log
+.panel-config.json
+build/
+dist/
+*.spec

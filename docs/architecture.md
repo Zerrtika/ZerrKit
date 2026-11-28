@@ -1,0 +1,177 @@
+# Architecture
+
+## Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `control_panel/app.py` | HTTP routes, HTML assembly, template rendering, hook/page dispatch, server entry point |
+| `control_panel/ai.py` | AI Manager: provider definitions, key validation/masking, model fetch, cache and sorting |
+| `control_panel/services.py` | DB-backed service specs, port status, start/stop/restart, service logs |
+| `control_panel/plugins.py` | Manifest validation, zip install, enable/disable/configure, plugin path resolution, page/hook registries |
+| `control_panel/db.py` | SQLite schema and short-lived connections |
+| `control_panel/settings.py` | Bind IP and sidebar default state |
+| `control_panel/host.py` | Single source of OS detection (`windows`, `linux`, `macos`) |
+| `control_panel/logging_setup.py` | loguru sinks: one `logs/` file per session, console only when verbose |
+| `control_panel/paths.py` | Persistent data root (DB/logs/plugins) vs bundled resource root (templates/static/version) |
+| `control_panel/version.py` | Reads `version.json`, checks the main repository for updates, optional git pull |
+| `control_panel/marketplace.py` | Fetches the plugin catalog, downloads and installs/updates marketplace plugins |
+| `control_panel/controller.py` | Shared in-process server controller (owns `SanicServer`) |
+| `control_panel/tui.py` | Console menu: server/services, update, set IP |
+| `control_panel/gui.py` | Tkinter desktop GUI with the same actions as the TUI |
+| `launcher.py`, `gui_launcher.py`, `build.bat` | PyInstaller build; exe entry points (TUI/server, GUI) |
+| `control_panel/static/live.js` | Single 5-second `/api/live` poller; dispatches backend, navbar and page sections |
+| `plugins/<key>/pages.py` | Trusted handler module for a plugin's pages, hooks and `live_data()` |
+
+`app.py` contains no process manipulation; `services.py` contains no HTML. Keep
+that split.
+
+## Request flow
+
+1. Sanic routes core paths first (`@app.get` / `@app.post` in `app.py`). Handlers
+   are `async`, but DB/process/template work is delegated with `asyncio.to_thread`
+   so the event loop stays responsive. Core routes always win over plugin paths.
+2. Unknown GET paths fall through to a catch-all route, which checks
+   `plugins.plugin_pages()` and dispatches a match to the plugin's `pages.py`.
+3. `_render_page()` renders a template into `templates/page.html`, fills the
+   shared shell values, then calls `_render_hooks()` on the finished HTML so
+   `{{HOOK:name}}` markers in either the page template or the shell are filled.
+4. `plugins.plugin_pages()` and `plugins.plugin_hooks()` only return entries
+   from **enabled** plugins. `app._nav()` turns pages that declare a `group`
+   into one sidebar dropdown, ordered by each page's `order` value; ungrouped
+   pages stay flat. Plugin nav items use a
+   namespaced active marker (`plugin:<key>:<page>`) so a page named "services"
+   cannot also highlight the core Home item.
+5. `templates/page.html` loads `static/live.js`, which polls `/api/live` every
+   five seconds with only the sections listed in `<body data-live-sections>`.
+   The response also carries the backend health flag, so the offline overlay
+   needs no separate `/health` request. Only `/`, `/processes` and `/applog`
+   request a page section; other pages request `usage` alone for the navbar
+   badge. Pages and plugins register handlers with `window.zbcLive.on()`.
+6. `templates/page.html` owns the system-wide toast host and `window.zbcToast(message, ok)`.
+   Pages and plugins can call it after an AJAX action; the gaming tweaks plugin
+   also refreshes its card values from the JSON response without a page reload.
+
+## Server lifecycle and the executable
+
+`SanicServer` runs the Sanic app in a daemon thread with its own asyncio loop,
+so `controller.ServerController` can start/stop/restart it in-process from
+either the TUI or the GUI. `app.create_server()`
+binds the socket; `server.startup()` finalizes the router once, and later
+restarts reuse the finalized app. Stopping schedules `server.close()` on the
+server loop, closes idle connections and aborts stragglers (browser keep-alive
+sockets would otherwise keep `serve_forever()` waiting), then joins the thread
+before closing the loop. Access logs are off; requests are logged to loguru
+instead, and Sanic's own info logs are silenced outside `--verbose`.
+
+`build.bat` uses PyInstaller (build-only, not in `requirements.txt`) to produce
+`dist/Zerrkit.exe` (TUI) and `dist/ZerrkitGUI.exe` (GUI), each with a Desktop
+shortcut. `launcher.py` opens the TUI by default, `--server` forwards to
+`app.main()` and `--gui` to `gui.main()`; `gui_launcher.py` is the GUI exe entry
+point. The GUI exe is built with `--noconsole` so launching it does not open an
+extra console window; the TUI exe is a console app. `paths.py` separates two roots: bundled assets (templates, static,
+`version.json`) come from `sys._MEIPASS`, while the SQLite DB, logs and plugin
+folder live beside the executable. Set `ZBCP_DATA_DIR` to move persisted state
+and `ZBCP_PLUGINS_ROOT` to point at the plugin repository when the exe is
+installed elsewhere.
+
+## Console TUI and desktop GUI
+
+Both local interfaces use the same `ServerController` and the `services.py`
+functions, so they offer the same actions: web server start/stop/restart (plus
+open-in-browser in the TUI), service start/stop/restart, check for update,
+guarded `git pull --ff-only` when this is a git checkout, and set bind IP (saved
+and applied immediately when the server is running). The TUI menu has options
+1–7 and 0; the GUI uses tkinter widgets instead.
+
+`gui.py` keeps the UI responsive by running server actions, service actions,
+version checks and IP restarts in worker threads. Results are passed back
+through a `queue.Queue` and applied to widgets by a `root.after()` poll; service
+statuses refresh every two seconds. Only the main thread touches tkinter.
+
+## SQLite (`runtime/control_panel.db`)
+
+- `settings`: key/value rows. Known keys: `bind_host`, `sidebar_open`. Legacy
+  `<plugin_key>_seeded` rows are removed by `db.init_db()`.
+- `ai_keys`: one row per AI provider (`provider`, `api_key`, `base_url`,
+  `updated_at`). Keys are plain text in this local DB; `ai.py` masks them for
+  display and never puts them in a response or a log line.
+- `plugins`: one row per installed plugin. Notable columns: `key`, `name`,
+  `rel_dir`, `platforms`, `requirements`, `plugin_type`, `host`, `port`,
+  `start_timeout`, `enabled`, `config`, `show_json_config`, `pages`, `hooks`,
+  `builtin`, `installed_at`. JSON-in-text columns are decoded by
+  `plugins._decode()`.
+- `service_state`: persisted launcher PID (`pgid` column, a legacy name) and
+  `started_at` per service key.
+
+`db.init_db()` creates missing columns on older databases. Always add a column
+there and a default when extending the schema.
+
+## Service control
+
+- Only enabled, compatible `type: service` plugins become services.
+- Status is derived from the listening port (`netstat` on Windows, TCP connect
+  on POSIX), not from remembered process state.
+- Start uses a `subprocess.Popen` argv tuple built from the validated manifest
+  launcher with `shell=False`. On Windows it gets a hidden console so it
+  survives the panel closing; stop kills the port owner and launcher trees with
+  `taskkill /F /T` (SIGTERM to the session on POSIX).
+- Short helper commands (`netstat`, `tasklist`, `ipconfig`, `git pull`) use
+  `host.hidden_process_kwargs()` so they never flash an empty console window
+  when the GUI polls service status or changes the bind IP.
+- `plugins.write_runtime_config()` writes `.panel-config.json` next to a
+  launcher before start so SimpleReverseProxy reads its `source_*` / `target_*`
+  config values. Empty source values mean port 0: status is stopped and Start
+  reports "not configured" instead of launching the proxy.
+
+## AI Manager
+
+`/ai` is a core page (not a plugin). `ai.py` knows two providers:
+`openrouter` (fixed base URL, public `/models` catalogue with per-token
+`prompt`, `completion` and cache prices) and `openai_compatible` (editable
+base URL, standard `GET /models` with no pricing). HTTP input selects a
+provider only through `ai.get_provider()`; the base URL is validated to
+http(s) with no credentials or query string before it is saved. Requests use
+`urllib.request` with a fixed timeout and `shell=False` is not involved at all.
+
+Successful model lists are cached in memory for five minutes per provider; the
+cache identity includes the base URL and a SHA-256 of the key, so changing
+either invalidates it. `?refresh=1` forces a fetch. Prices are converted from
+OpenRouter's per-token strings to USD per million tokens; `-1` dynamic-router
+sentinels are flagged separately. `ai.sort_models()` keeps unpriced rows last
+in both directions. Errors are returned as JSON/HTML alerts, never raised into
+the request handler.
+
+## Updates and plugin marketplace
+
+The local version is the `version` field of `version.json` at the repository
+root. `version.check()` fetches the same file from the main repository
+(`REPOSITORIES.md`), falling back to the latest GitHub release tag, compares
+numeric version parts and caches the result for ten minutes. `/maintenance`
+renders the result; a `git` checkout also gets a **Update via git** button that
+runs the fixed argv `git pull --ff-only` with `shell=False` and a timeout. Any
+update requires a panel restart to load new code. No request data reaches the
+subprocess.
+
+`marketplace.catalog()` reads `marketplace.json` from the plugin repository,
+then the sibling `zerrkit_plugins/marketplace.json` checkout when offline, and
+finally lists `.zip` files through the GitHub contents API. Only HTTPS URLs on
+GitHub hosts are followed, downloads are size-capped and the same
+`plugins.install_from_zip()` validation applies. `/plugins/marketplace` shows
+catalog versions beside installed ones; installing stops a running service,
+replaces the plugin and restores its config and enabled state when possible.
+Both modules use short timeouts and in-memory caches; network failures produce
+a warning in the UI instead of an exception in the request handler. See
+[updates.md](updates.md) for the catalog format.
+
+## Logging
+
+A new `logs/control_panel_<timestamp>_<PID>.log` is created for each app start.
+Service output stays in `runtime/logs/<key>.log`. The app log viewer
+(`/applog`) shows the last 200 lines of the current session file, auto-refreshes
+through `/api/live`, and loads more lines or downloads via `/api/app-log?lines=N`.
+
+## Resource monitoring
+
+The System Monitor plugin (not core) samples Windows CIM / Linux `/proc` /
+macOS `ps`, caches results for two seconds, and exposes `/resources`,
+`/processes` and `/api/app-usage`. Its `navbar` hook renders the CPU/RAM badge.

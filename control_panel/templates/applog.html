@@ -1,0 +1,57 @@
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xl font-semibold">App log</h2>
+        <p class="text-sm text-base-content/60">
+          Current session log: <code class="break-all">{{LOG_NAME}}</code>
+          &middot; <span id="app-log-total">{{TOTAL}}</span> lines.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="app-log-more" class="btn btn-sm btn-primary"{{MORE_HIDDEN}}>Load 200 more</button>
+        <button type="button" id="app-log-refresh" class="btn btn-sm">Refresh</button>
+        <a class="btn btn-sm btn-ghost" href="/api/app-log?download=1&amp;lines=10000">Download</a>
+      </div>
+    </div>
+
+    <pre id="app-log-body" class="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded-box bg-base-200 p-4 font-mono text-xs">{{LOG_TEXT}}</pre>
+    <p id="app-log-status" class="mt-2 text-sm text-base-content/60" role="status">
+      Showing the last 200 lines of the current log file. Auto-refreshes every 5 seconds.
+    </p>
+
+  <script>
+    (function () {
+      const body = document.getElementById('app-log-body');
+      const status = document.getElementById('app-log-status');
+      const total = document.getElementById('app-log-total');
+      const more = document.getElementById('app-log-more');
+      const refresh = document.getElementById('app-log-refresh');
+      let lines = 200;
+      window.zbcLive.params.lines = lines;
+
+      // Log data arrives with the shared live poll (health + navbar usage too).
+      window.zbcLive.on('app_log', function (data) {
+        body.textContent = data.text;
+        total.textContent = String(data.total);
+        status.textContent = (data.truncated
+          ? 'Showing the last ' + data.lines + ' of ' + data.total + ' lines.'
+          : 'Showing all ' + data.total + ' lines.') + ' Auto-refreshes every 5 seconds.';
+        more.hidden = !data.truncated;
+        more.disabled = false;
+      });
+
+      more.addEventListener('click', function () {
+        lines += 200;
+        window.zbcLive.params.lines = lines;
+        more.disabled = true;
+        status.textContent = 'Loading\u2026';
+        window.zbcLive.refresh();
+      });
+      refresh.addEventListener('click', function () {
+        lines = 200;
+        window.zbcLive.params.lines = lines;
+        more.disabled = true;
+        status.textContent = 'Loading\u2026';
+        window.zbcLive.refresh();
+      });
+    })();
+  </script>

@@ -1,0 +1,148 @@
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-xl font-semibold">Service widgets</h2>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-sm text-base-content/60">
+          <strong id="running-count" class="text-base-content">{{RUNNING}}</strong> /
+          <span id="total-count">{{TOTAL}}</span> enabled plugins running
+        </span>
+        <span class="text-sm text-base-content/60">Per row</span>
+        <div class="join" role="group" aria-label="Widgets per row">
+          <button type="button" class="btn btn-sm join-item btn-active" data-cols="1" aria-pressed="true">1</button>
+          <button type="button" class="btn btn-sm join-item" data-cols="2" aria-pressed="false">2</button>
+          <button type="button" class="btn btn-sm join-item" data-cols="3" aria-pressed="false">3</button>
+        </div>
+      </div>
+    </div>
+
+    <section id="widget-grid" class="grid grid-cols-1 gap-4">
+{{CARDS}}
+    </section>
+
+  <dialog id="log-dialog" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box w-11/12 max-w-4xl">
+      <form method="dialog">
+        <button type="submit" id="log-close" class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2" aria-label="Close log">&#10005;</button>
+      </form>
+      <h3 class="text-lg font-bold" id="log-title">Log</h3>
+      <div class="flex flex-wrap items-center gap-2 py-4">
+        <label class="text-sm" for="log-lines">Show last</label>
+        <select id="log-lines" class="select select-sm">
+          <option value="50" selected>50 lines</option>
+          <option value="200">200 lines</option>
+          <option value="1000">1000 lines</option>
+          <option value="5000">5000 lines</option>
+        </select>
+        <a id="log-download" class="btn btn-sm btn-ghost" href="#" download>Download</a>
+        <form id="log-clear-form" method="post" action="#">
+          <button type="submit" id="log-clear" class="btn btn-sm btn-error" data-confirm="Clear this log? This cannot be undone.">Clear log</button>
+        </form>
+        <span id="log-status" class="text-sm text-base-content/60" role="status"></span>
+      </div>
+      <pre id="log-body" class="max-h-[55vh] overflow-auto whitespace-pre-wrap break-words rounded-box bg-base-200 p-4 font-mono text-sm">Loading&hellip;</pre>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>close</button></form>
+  </dialog>
+
+  <script>
+    (function () {
+      // Confirm destructive actions: Stop / Restart / disable / uninstall / clear-log.
+      document.addEventListener('submit', function (event) {
+        const button = event.target.querySelector('[data-confirm]');
+        if (button && !window.confirm(button.dataset.confirm)) {
+          event.preventDefault();
+        }
+      });
+
+      const cards = Array.from(document.querySelectorAll('[data-service]'));
+
+      // Widget columns: 1, 2 or 3 cards per row; remember the choice locally.
+      const grid = document.getElementById('widget-grid');
+      const columnButtons = Array.from(document.querySelectorAll('[data-cols]'));
+      function setColumns(count) {
+        grid.classList.remove('cols-1', 'cols-2', 'cols-3');
+        grid.classList.add('cols-' + count);
+        for (const button of columnButtons) {
+          const active = button.dataset.cols === String(count);
+          button.classList.toggle('btn-active', active);
+          button.setAttribute('aria-pressed', String(active));
+        }
+        try { localStorage.setItem('zbc.widgetColumns', String(count)); } catch (error) { /* storage disabled */ }
+      }
+      for (const button of columnButtons) {
+        button.addEventListener('click', function () { setColumns(Number(button.dataset.cols)); });
+      }
+      try {
+        const saved = Number(localStorage.getItem('zbc.widgetColumns'));
+        if (saved === 1 || saved === 2 || saved === 3) setColumns(saved);
+      } catch (error) { /* storage disabled */ }
+
+      // Log viewer: the log is fetched only when "View log" is pressed (or the
+      // line-count selector changes while the modal is open). Nothing loads it
+      // on page load or when the Details section is expanded.
+      const dialog = document.getElementById('log-dialog');
+      const title = document.getElementById('log-title');
+      const body = document.getElementById('log-body');
+      const lines = document.getElementById('log-lines');
+      const download = document.getElementById('log-download');
+      const clearForm = document.getElementById('log-clear-form');
+      const statusEl = document.getElementById('log-status');
+      let currentKey = null;
+
+      async function loadLog() {
+        if (!currentKey) return;
+        statusEl.textContent = 'Loading\u2026';
+        try {
+          const url = '/api/log/' + encodeURIComponent(currentKey) +
+            '?lines=' + encodeURIComponent(lines.value);
+          const response = await fetch(url, { cache: 'no-store' });
+          const data = await response.json();
+          body.textContent = data.text;
+          statusEl.textContent = data.truncated ? 'Older lines omitted.' : '';
+        } catch (error) {
+          body.textContent = 'Could not load the log.';
+          statusEl.textContent = '';
+        }
+      }
+
+      document.addEventListener('click', function (event) {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        const button = target.closest('[data-log-key]');
+        if (!button) return;
+        currentKey = button.dataset.logKey;
+        title.textContent = button.dataset.logName + ' \u2014 log';
+        download.href = '/logs/' + encodeURIComponent(currentKey) + '/download';
+        download.download = currentKey + '.log';
+        clearForm.action = '/logs/' + encodeURIComponent(currentKey) + '/clear';
+        body.textContent = 'Loading\u2026';
+        statusEl.textContent = '';
+        dialog.showModal();
+        loadLog();
+      });
+
+      lines.addEventListener('change', loadLog);
+
+      // Statuses arrive with the shared live poll (health + navbar usage too).
+      window.zbcLive.on('status', function (data) {
+        for (const service of data.services || []) {
+          const card = cards.find(c => c.dataset.service === service.key);
+          if (!card) continue;
+          const badge = card.querySelector('[data-role="badge"]');
+          badge.textContent = service.running ? 'Running' : 'Stopped';
+          badge.className = 'badge badge-soft badge-' +
+            (service.running ? 'success' : 'error');
+          const pid = service.pid == null ? '\u2014' : String(service.pid);
+          const started = service.started_at || '\u2014';
+          const address = service.address || (service.host + ':' + service.port);
+          card.querySelector('[data-role="pid"]').textContent = pid;
+          card.querySelector('[data-role="started"]').textContent = started;
+          card.querySelector('[data-role="address"]').textContent = address;
+          card.querySelector('[data-action="start"]').disabled = !!service.running;
+          card.querySelector('[data-action="restart"]').disabled = !service.running;
+          card.querySelector('[data-action="stop"]').disabled = !service.running;
+        }
+        document.getElementById('running-count').textContent = String(data.running || 0);
+        document.getElementById('total-count').textContent = String(data.total || 0);
+      });
+    })();
+  </script>

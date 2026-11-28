@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+**/.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+runtime
+logs
+build
+dist
+*.spec
+tmp
+.env
+.DS_Store

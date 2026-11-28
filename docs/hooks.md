@@ -1,0 +1,82 @@
+# Hooks
+
+Hooks let a plugin insert a small fragment into a template it does not own —
+for example the navbar badge in the shared page shell — without hard-coding
+plugin-specific HTML in the core.
+
+## How it works
+
+1. A template carries an otherwise invisible marker:
+   `{{HOOK:navbar}}`. It renders as nothing until replaced. Hook names match
+   `^[a-z][a-z0-9_]*$`.
+2. An enabled plugin declares the hook in `plugin.json`:
+
+   ```json
+   "hooks": {
+     "navbar": {
+       "template": "navbar_usage.html",
+       "handler": "navbar_usage"
+     }
+   }
+   ```
+
+3. On every page render, `app._render_page()` first fills the shared shell,
+   then `_render_hooks()` scans the finished HTML for markers. For each marker
+   it calls `plugins.plugin_hooks(name)`, loads the plugin's `pages.py`, calls
+   the optional handler with the request query dict, replaces tokens in the
+   plugin's hook template, and inserts the result.
+4. Multiple plugins registered for the same hook are concatenated in plugin key
+   order. Enabled plugins only. If a plugin is disabled, the marker renders as
+   an empty string. A failing handler/template is logged and skipped.
+
+The fragment may contain its own `<script>` tag; System Monitor's navbar hook
+uses one to register a `window.zbcLive.on('app_usage', ...)` handler. Values
+arrive with the shared five-second `/api/live` poll, so the badge needs no
+separate `/api/app-usage` request, and the hook disappears when the plugin is
+disabled.
+
+## Current hooks
+
+| Hook | Template location | Provider | Purpose |
+| --- | --- | --- | --- |
+| `navbar` | `zerrkit_plugins/plugins/system_monitor/navbar_usage.html` | System Monitor | Live CPU/RAM badge beside the backend status badge |
+
+Core marker: `control_panel/templates/page.html` in the navbar `navbar-end`
+element. Removing the plugin registration removes the badge; no core code
+needs editing.
+
+## Handler contract
+
+Same module as pages: `zerrkit_plugins/plugins/<key>/pages.py`. A hook handler returns a dict
+of token replacements for its template, e.g.:
+
+```python
+def navbar_usage(query):
+    usage = app_usage_data()
+    return {
+        "{{USAGE}}": f"CPU {usage['cpu_percent']:.1f}% · RAM ...",
+        "{{TITLE}}": f"Control panel PID {usage['pid']} — CPU and RAM usage",
+    }
+```
+
+Handlers receive `dict[str, list[str]]` (parsed query string). They must not
+execute request data as commands; all values inserted into HTML should be
+escaped when they can come from outside the plugin.
+
+## Add / remove / update checklist
+
+When you touch a hook, do all of these in the same change:
+
+- **Add**: put `{{HOOK:name}}` in the owning template; add the `hooks` entry to
+  the plugin manifest; create the hook template inside the plugin; implement the
+  handler in `pages.py`; register the hook in the table above; rebuild the
+  plugin archive in `zerrkit_plugins/` if it is published there.
+- **Remove**: delete the marker (or leave it harmlessly empty), delete the
+  manifest entry and template/handler, and remove the table row.
+- **Update**: change the template, handler or manifest together, then update
+  this file and `README.md` if the user-visible behaviour changed.
+- Run `python -m py_compile ...` and request a page that contains the marker;
+  verify the marker is gone, the fragment appears, and the fragment disappears
+  when the plugin is disabled.
+
+Related: [pages.md](pages.md), [plugins.md](plugins.md), [architecture.md](architecture.md).

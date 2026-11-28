@@ -1,0 +1,86 @@
+# Updates and the plugin marketplace
+
+Repository URLs live in `REPOSITORIES.md`. Both features use only the standard
+library, fixed HTTPS URLs, short timeouts and in-memory caches, so a network
+failure shows a warning instead of breaking the page.
+
+## App version and updates
+
+- The canonical local version is the `version` field of `version.json` at the
+  repository root. Bump that file when releasing a new version.
+- `control_panel/version.py` fetches `version.json` from the main repository's
+  `main` branch and compares numeric parts (`1.2.0` vs `v1.2`). If the file is
+  missing it falls back to the latest GitHub release tag.
+- Results are cached for ten minutes. `/maintenance?refresh=1`, the **Check for
+  updates** button and `GET /api/version?refresh=1` bypass the cache.
+- If the remote version is higher, `/maintenance` shows an **Update available**
+  alert with links to the release page (`RELEASES_URL`) and source archive
+  (`DOWNLOAD_URL`).
+- For git checkouts, **Update via git** runs `git pull --ff-only` in the app root
+  with `shell=False` and a 120-second timeout. No request data reaches the
+  subprocess. The panel must be restarted after either update method.
+
+A typical remote `version.json`:
+
+```json
+{
+  "version": "1.2.0",
+  "notes": "Short release note shown on the maintenance page."
+}
+```
+
+## Plugin marketplace
+
+`/plugins/marketplace` lists plugins from the plugin repository. It first tries
+`marketplace.json` at the repository root; when the remote is unreachable it
+uses the sibling `zerrkit_plugins/marketplace.json` checkout and its local
+`archives/*.zip`, and finally lists `.zip` files in the repository root and
+`archives/` through the GitHub contents API. The catalog is cached for ten
+minutes; **Refresh catalog** or `?refresh=1` forces a new fetch.
+
+### Catalog format
+
+```json
+{
+  "plugins": [
+    {
+      "key": "win11gamingtoolkit",
+      "name": "Win11GamingToolkit",
+      "description": "Windows gaming tweaks, DNS checker and performance meter.",
+      "version": "0.0.1",
+      "zip": "archives/Win11GamingToolkit.zip",
+      "platforms": ["windows"]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `key` | Must match the archive's `plugin.json` key (2–32 lowercase letters/digits/underscores) |
+| `name`, `description` | Display text on the marketplace page |
+| `version` | Compared with the installed version to offer an update; omit to disable the comparison |
+| `zip` | Archive path relative to the repository root (e.g. `archives/foo.zip`), or an HTTPS URL on a GitHub host |
+| `platforms` | Optional list of supported OS names; a host not in the list gets an **Incompatible host** badge |
+
+Relative `zip` paths use safe `[A-Za-z0-9][A-Za-z0-9._-]*` segments separated by
+`/` (no leading `/` and no `..`), e.g. `archives/foo.zip`.
+Absolute URLs must use HTTPS with host `github.com`, `raw.githubusercontent.com`,
+`objects.githubusercontent.com`, `codeload.github.com` or `api.github.com`.
+
+### Install and update flow
+
+1. The form `key` is matched against catalog entries only — it never becomes a
+   URL, filesystem path or command.
+2. The archive is downloaded (20 MB cap) and its `plugin.json` is validated with
+   the same rules as an uploaded archive, including host compatibility.
+3. On an update, a running service is stopped, the old plugin is uninstalled,
+   the new archive is installed, and saved `config` / `enabled` state is
+   restored when the new manifest accepts it. A config schema change leaves the
+   plugin disabled with a warning.
+4. Built-in plugins cannot be replaced from the marketplace.
+
+Related endpoints: `GET /plugins/marketplace`, `GET /api/version`,
+`POST /plugins/marketplace/refresh`, `POST /plugins/marketplace/install`,
+`POST /maintenance/version/check`, `POST /maintenance/update/git` (see
+[endpoints.md](endpoints.md)).

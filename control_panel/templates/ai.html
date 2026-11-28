@@ -1,0 +1,43 @@
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xl font-semibold">AI Manager</h2>
+        <p class="text-sm text-base-content/60">
+          Save provider keys and browse their models with sortable pricing.
+        </p>
+      </div>
+      {{TABS}}
+    </div>
+
+    {{KEY_FORM}}
+
+    <section class="card card-border bg-base-100 mt-4">
+      <div class="card-body gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="card-title text-base">Available models &mdash; {{PROVIDER_LABEL}}</h3>
+            <p class="text-xs text-base-content/60">{{PROVIDER_HINT}}</p>
+          </div>
+          <a class="btn btn-sm" href="{{REFRESH_LINK}}">Refresh models</a>
+        </div>
+        {{MODEL_STATUS}}
+        {{MODEL_TABLE}}
+      </div>
+    </section>
+
+    <div class="alert alert-warning mt-4 text-sm" role="note">
+      <span>
+        API keys are kept unencrypted in this machine's local database
+        (<code>runtime/control_panel.db</code>) and are masked in the UI. The panel
+        has no login: never expose it on an untrusted network, and use keys with
+        only the permissions you need.
+      </span>
+    </div>
+
+    <script>
+      document.addEventListener('submit', function (event) {
+        const button = event.target.querySelector('[data-confirm]');
+        if (button && !window.confirm(button.dataset.confirm)) {
+          event.preventDefault();
+        }
+      });
+    </script>

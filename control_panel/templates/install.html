@@ -1,0 +1,20 @@
+    <h2 class="mb-4 text-xl font-semibold">Install a plugin</h2>
+
+    <form method="post" action="/plugins/install" enctype="multipart/form-data"
+          class="card card-border bg-base-100">
+      <div class="card-body gap-4">
+        <label class="form-control w-full max-w-md">
+          <span class="label-text">Plugin archive (.zip)</span>
+          <input type="file" name="archive" accept=".zip" required
+                 class="file-input file-input-sm w-full">
+        </label>
+        <div class="card-actions">
+          <button type="submit" class="btn btn-primary btn-sm">Install archive</button>
+          <a class="btn btn-sm btn-ghost" href="/plugins">Cancel</a>
+        </div>
+      </div>
+    </form>
+
+    <div class="mt-6 space-y-4">
+{{HELP}}
+    </div>

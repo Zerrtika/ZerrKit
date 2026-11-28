@@ -1,0 +1,67 @@
+    <div class="mb-4">
+      <h2 class="text-xl font-semibold">Settings</h2>
+      <p class="text-sm text-base-content/60">Web server exposure and navigation behaviour.</p>
+    </div>
+
+    <div class="grid gap-4 lg:grid-cols-2">
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Expose IP</h3>
+          <p class="text-sm text-base-content/60">
+            Choose the address the web server binds to. The default is <code>127.0.0.1</code>.
+          </p>
+          <form method="post" action="/settings/bind-host" class="flex flex-wrap items-end gap-2">
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Bind IP</span>
+              <input id="bind-host" class="input input-sm w-full" type="text" name="bind_host" maxlength="45" required value="{{BIND_HOST}}">
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary">Save bind IP</button>
+          </form>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-base-content/60">Fill with detected address:</span>
+            <button type="button" class="btn btn-sm btn-outline" {{LAN_ATTRS}}>LAN IP</button>
+            <button type="button" class="btn btn-sm btn-outline" {{TAILSCALE_ATTRS}}>Tailscale IP</button>
+          </div>
+          <p class="text-xs text-base-content/60">
+            Buttons fill the Bind IP field only. Saving a new address restarts the web
+            server automatically and reopens this page at the new address.
+            Unavailable addresses are disabled.
+          </p>
+          <p class="text-sm text-warning">
+            No authentication: binding to a non-loopback IP exposes this panel to the network.
+            There is no token or login — keep it off untrusted networks.
+          </p>
+          <p class="text-xs text-base-content/60">
+            The TUI menu (option 5) can set the bind IP too.
+          </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Navigation sidebar</h3>
+          <p class="text-sm text-base-content/60">
+            Choose whether the sidebar starts open. Toggling it from the navbar
+            also saves your choice for the next page load.
+          </p>
+          <form method="post" action="/settings/sidebar" class="flex flex-wrap items-end gap-2">
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Default state</span>
+              <select class="select select-sm w-full" name="open">{{SIDEBAR_OPTIONS}}</select>
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary">Save sidebar state</button>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      document.querySelectorAll('button[data-bind-ip]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          const input = document.getElementById('bind-host');
+          if (!input) return;
+          input.value = button.getAttribute('data-bind-ip');
+          input.focus();
+        });
+      });
+    </script>

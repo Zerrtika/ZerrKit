@@ -1,0 +1,23 @@
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xl font-semibold">Plugin marketplace</h2>
+        <p class="text-sm text-base-content/60">{{NOTE}}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <form method="post" action="/plugins/marketplace/refresh">
+          <button type="submit" class="btn btn-sm btn-primary">Refresh catalog</button>
+        </form>
+        <a class="btn btn-sm btn-ghost" href="/plugins">Installed plugins</a>
+      </div>
+    </div>
+
+    <section class="grid grid-cols-1 gap-4">
+{{CARDS}}
+    </section>
+
+    <p class="mt-4 text-sm text-base-content/60">
+      Plugins come from the community repository. Installing a plugin means trusting its files and
+      launcher; the same manifest validation, path checks and size limits apply as for uploaded
+      archives. Updating replaces the installed files but keeps saved configuration when possible.
+      <a class="link" href="{{HELP_URL}}" target="_blank" rel="noopener noreferrer">Catalog format</a>.
+    </p>

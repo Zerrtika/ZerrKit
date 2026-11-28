@@ -1,0 +1,19 @@
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xl font-semibold">Installed plugins</h2>
+        <p class="text-sm text-base-content/60">{{ENABLED_COUNT}} / {{PLUGIN_COUNT}} enabled</p>
+      </div>
+      <a class="btn btn-sm btn-primary" href="/plugins/install">Install plugin</a>
+    </div>
+
+    <section class="grid grid-cols-1 gap-4">
+{{CARDS}}
+    </section>
+
+    <p class="mt-4 text-sm text-base-content/60">
+      Each platform maps to a launcher: a path inside the plugin folder or a plain command (no shell
+      script needed). Requirements are executables checked on this host's PATH; missing ones block
+      enabling and starting. Incompatible plugins cannot be installed or enabled. Disabling a plugin
+      stops its service first. Uninstalling a downloaded plugin deletes its files; the built-in
+      JanRouter plugin keeps its files but is not re-added automatically.
+    </p>

@@ -1,0 +1,31 @@
+    <div class="mb-4">
+      <h2 class="text-xl font-semibold">Maintenance</h2>
+      <p class="text-sm text-base-content/60">Update checks and housekeeping for app logs.</p>
+    </div>
+
+{{UPDATE_CARD}}
+
+    <section class="card card-border bg-base-100">
+      <div class="card-body gap-3">
+        <h3 class="card-title text-base">App logs</h3>
+        <p class="text-sm text-base-content/60">
+          Loguru writes one file per app session to <code>logs/</code>.
+        </p>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Current log</dt>
+          <dd class="break-all"><code>{{CURRENT_LOG}}</code></dd>
+          <dt class="text-base-content/60">Old logs</dt>
+          <dd>{{OLD_COUNT}} file(s), {{OLD_SIZE}}</dd>
+        </dl>
+        <p class="text-xs text-base-content/60">
+          The current session log and its rotated copies are kept; service output in
+          <code>runtime/logs/</code> is not touched.
+        </p>
+        <div class="card-actions flex-wrap gap-2">
+          <a class="btn btn-sm btn-primary" href="/applog">View app log</a>
+          <form method="post" action="/maintenance/logs/clear">
+            <button type="submit" class="btn btn-sm btn-error" data-confirm="Delete all app logs except the current one?">Clear old logs</button>
+          </form>
+        </div>
+      </div>
+    </section>

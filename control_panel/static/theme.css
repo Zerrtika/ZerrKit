@@ -1,0 +1,32 @@
+/* Edit the values below to restyle the control panel. No rebuild needed. */
+[data-theme="controlpanel"] {
+    color-scheme: dark;
+    --color-base-100: #0C0E09;
+    --color-base-200: #141710;
+    --color-base-300: #1f2419;
+    --color-base-content: #f7f9f2;
+    --color-primary: #FCFF1A;
+    --color-primary-content: #0C0E09;
+    --color-secondary: #FF2070;
+    --color-secondary-content: #FFFFFF;
+    --color-accent: #A855F7;
+    --color-accent-content: #FAF5FF;
+    --color-neutral: #262b20;
+    --color-neutral-content: #e6eadf;
+    --color-info: #38bdf8;
+    --color-info-content: #082f49;
+    --color-success: #4ade80;
+    --color-success-content: #052e16;
+    --color-warning: #FB923C;
+    --color-warning-content: #1F0D02;
+    --color-error: #EF4444;
+    --color-error-content: #FFFFFF;
+    --radius-selector: 0.25rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 1;
+    --noise: 0;
+}

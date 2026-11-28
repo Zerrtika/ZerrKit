@@ -1,0 +1,106 @@
+# Plugin pages
+
+A plugin can contribute whole pages to the web app without changing core
+routes. This is how System Monitor provides `/resources`, `/processes` and
+`/api/app-usage`, and how the optional Win11GamingToolkit plugin provides seven
+`/win11-gaming*` pages plus the `/api/gaming-tweaks/*` and
+`/api/gaming-performance/*` JSON handlers from one install. A
+page handler may also perform an
+explicit action before rendering: read a fixed `action` key from the query,
+resolve a registry key from constants in `pages.py`, then render the refreshed
+state. Request values must never become a command or a filesystem path.
+
+## Manifest
+
+```json
+"pages": {
+  "resources": {
+    "path": "/resources",
+    "title": "Resources",
+    "nav": "Resources",
+    "icon": "chip",
+    "kind": "html",
+    "template": "resources.html",
+    "handler": "render_resources"
+  },
+  "app_usage": {
+    "path": "/api/app-usage",
+    "kind": "json",
+    "handler": "app_usage"
+  }
+}
+```
+
+- `path` must start with `/` and use simple URL characters. Core routes are
+  checked first, so a plugin cannot shadow them.
+- `kind` is `html` (default) or `json`. HTML entries need a `template` path
+  relative to the plugin folder; JSON entries do not.
+- `handler` is a function name in the plugin's `pages.py`. It is optional, but
+  without it the template receives no values.
+- `title`, `nav` and `icon` are optional. Entries with `nav` get a sidebar link.
+  Known icons: `chip`, `list`; anything else falls back to the generic activity
+  icon.
+- `group` is optional. Pages sharing the same `group` string are rendered as one
+  daisyUI dropdown in the sidebar (parent label = the group name); the dropdown
+  opens automatically while one of its child pages is active. Pages without a
+  group stay as flat links. Win11GamingToolkit uses group `Win11GamingToolkit`
+  for all seven of its pages, so they appear in one dropdown.
+- `order` is an optional integer 0–99 controlling the position inside a grouped
+  dropdown. Page keys are stored alphabetically, so without `order` the links
+  would be sorted by key; Win11GamingToolkit orders Overview (0) through
+  Performance Meter (6).
+- `live` is an optional comma-separated list of section names this page
+  refreshes through the shared `/api/live` poll. The core adds those sections
+  to the page's `data-live-sections` attribute; the plugin's `live_data()`
+  handler supplies the values. System Monitor sets `live: "processes"` on its
+  `/processes` page. Pages without `live` only receive the `usage` section for
+  the navbar badge and do not refresh their own content.
+
+Win11GamingToolkit keeps its three tool sets in isolated modules loaded by
+`pages.py`, but declares them in one manifest: seven HTML pages and four JSON
+handlers. Its performance HTML handler builds the controls and eight graph cards
+and embeds a polling script;
+the JSON handlers return the process list, the latest sample with its history,
+and the result of a settings change. The settings handler also accepts
+`action=install_presentmon`, which starts a fixed `Intel.PresentMon` winget
+package ID in a separate argv list — no request data reaches winget — in its
+own console. Settings changes validate a numeric PID
+against the current process list and an interval against 1/2/3/5/10 seconds,
+then write `monitor.json` in the plugin folder. All four handlers return early
+with a Windows-only notice on other hosts.
+
+## Handler contract
+
+`plugins.load_page_module(key)` imports `plugins/<key>/pages.py` via
+`importlib.util.spec_from_file_location` and caches it per plugin. Handlers are
+called with the request's parsed query dict (`dict[str, list[str]]`).
+
+- HTML handler: return a dict of template tokens, e.g.
+  `{"{{RESOURCES}}": "<section>...</section>"}`. The core replaces those tokens
+  in the plugin template and then renders it through the shared shell.
+- JSON handler: return a dict; the core serializes it with `json.dumps`.
+- Live-data handler: a page with `live` may implement
+  `live_data(sections, query)` (sections is a set, query the parsed query dict).
+  The returned dict is merged into `/api/live`; see
+  [endpoints.md](endpoints.md#shared-live-poll). System Monitor returns `usage`
+  values for the navbar badge and pre-rendered `html` for the process list.
+- Navbar status: `nav_status(query)` is optional and needs no manifest field.
+  It returns a list of `{"label", "kind", "title"}` badges; the core calls it on
+  every enabled plugin's page module and puts the result in `/api/live` as
+  `nav_alerts`, which the shared navbar renders. Win11GamingToolkit uses
+  it for its "Perf meter on" warning.
+- Exceptions are logged; HTML failures return 404 and JSON failures are handled
+  by the core error path.
+
+Templates are resolved through `plugins.page_template_path()`, which validates
+the path stays inside the plugin folder.
+
+## Lifecycle
+
+`plugins.plugin_pages()` flattens `pages` from **enabled** plugins only.
+Disabling a plugin removes its nav links and makes its paths return 404.
+Uploaded archives with `pages` must contain `pages.py` and the referenced
+templates; `install_from_zip()` checks this at install time.
+
+Need another endpoint? Add a `kind: json` page entry, implement its handler in
+`pages.py`, and document it in [endpoints.md](endpoints.md).

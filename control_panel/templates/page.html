@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="controlpanel">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZerrKit - Power User Toolkit</title>
+  <link rel="stylesheet" href="/static/daisyui.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/tailwind-browser.js"></script>
+  <script src="/static/live.js"></script>
+</head>
+<body data-live-sections="{{LIVE_SECTIONS}}">
+  <div class="drawer{{DRAWER_CLASS}}">
+    <input id="app-drawer" type="checkbox" class="drawer-toggle inline"{{DRAWER_CHECKED}} />
+
+    <div class="drawer-content flex min-h-screen flex-col">
+      <!-- Navbar -->
+      <nav class="navbar w-full bg-base-300">
+        <label for="app-drawer" aria-label="open sidebar" class="btn btn-square btn-ghost drawer-button">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke="currentColor" class="my-1.5 inline-block size-4"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M9 4v16"></path><path d="M14 10l2 2l-2 2"></path></svg>
+        </label>
+        <a class="px-4" href="/" title="ZerrKit - Power User Toolkit">ZerrKit</a>
+        <div class="navbar-end ml-auto flex flex-wrap items-center justify-end gap-1 pr-4">
+          <span id="backend-badge" class="badge badge-soft badge-success">Backend online</span>
+          <span id="nav-alerts" class="flex flex-wrap items-center gap-1"></span>
+{{HOOK:navbar}}
+          <span class="badge badge-soft badge-info">{{HOST_OS}}</span>
+          <span class="badge {{BIND_CLASS}}">{{BIND_TEXT}}</span>
+        </div>
+      </nav>
+
+      <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+        <p class="mb-4 text-sm text-base-content/60">
+          {{ACCESS_NOTE}}
+          Detected host: <strong class="text-base-content">{{HOST_OS}}</strong>.
+          {{REFRESH_NOTE}}
+        </p>
+        {{NOTICE}}
+{{CONTENT}}
+      </main>
+
+      <footer class="footer sm:footer-horizontal bg-neutral text-neutral-content items-center p-4">
+        <aside class="grid-flow-col items-center">
+          <svg
+            width="36"
+            height="36"
+            viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg"
+            fill-rule="evenodd"
+            clip-rule="evenodd"
+            class="fill-current">
+            <path
+              d="M22.672 15.226l-2.432.811.841 2.515c.33 1.019-.209 2.127-1.23 2.456-1.15.325-2.148-.321-2.463-1.226l-.84-2.518-5.013 1.677.84 2.517c.391 1.203-.434 2.542-1.831 2.542-.88 0-1.601-.564-1.86-1.314l-.842-2.516-2.431.809c-1.135.328-2.145-.317-2.463-1.229-.329-1.018.211-2.127 1.231-2.456l2.432-.809-1.621-4.823-2.432.808c-1.355.384-2.558-.59-2.558-1.839 0-.817.509-1.582 1.327-1.846l2.433-.809-.842-2.515c-.33-1.02.211-2.129 1.232-2.458 1.02-.329 2.13.209 2.461 1.229l.842 2.515 5.011-1.677-.839-2.517c-.403-1.238.484-2.553 1.843-2.553.819 0 1.585.509 1.85 1.326l.841 2.517 2.431-.81c1.02-.33 2.131.211 2.461 1.229.332 1.018-.21 2.126-1.23 2.456l-2.433.809 1.622 4.823 2.433-.809c1.242-.401 2.557.484 2.557 1.838 0 .819-.51 1.583-1.328 1.847m-8.992-6.428l-5.01 1.675 1.619 4.828 5.011-1.674-1.62-4.829z"></path>
+          </svg>
+          <p>
+            Copyright © {{YEAR}} Zerrtika. All rights reserved<br>
+            <span class="text-xs opacity-70">Updated {{GENERATED}} &middot; <span id="updated">&mdash;</span></span>
+          </p>
+        </aside>
+      </footer>
+    </div>
+
+    <div class="drawer-side is-drawer-close:overflow-visible">
+      <label for="app-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
+{{NAV}}
+    </div>
+  </div>
+
+  <!-- Blocking backend-unavailable overlay: no backdrop or Escape exit. -->
+  <dialog id="backend-dialog" class="modal" aria-labelledby="backend-title">
+    <div class="modal-box max-w-md">
+      <h3 id="backend-title" class="text-lg font-bold">Backend unavailable</h3>
+      <p class="py-3 text-sm">
+        The control panel backend could not be reached. Service controls are paused
+        until the connection is back.
+      </p>
+      <p id="backend-detail" class="text-xs text-base-content/60"></p>
+      <p id="backend-attempts" class="mt-2 text-sm text-warning"></p>
+      <div class="modal-action">
+        <button type="button" id="backend-retry" class="btn btn-primary">Retry connection</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- System-wide toast notifications; any core script or plugin can call window.zbcToast(message, ok). -->
+  <div id="zbc-toasts" class="toast toast-top toast-end z-50" aria-live="polite"></div>
+
+  <script>
+    window.zbcToast = function (message, ok) {
+      const host = document.getElementById('zbc-toasts');
+      if (!host) return;
+      const item = document.createElement('div');
+      item.className = 'alert ' + (ok ? 'alert-success' : 'alert-error') + ' shadow-lg';
+      const text = document.createElement('span');
+      text.textContent = String(message);
+      item.appendChild(text);
+      host.appendChild(item);
+      setTimeout(function () { item.remove(); }, 6000);
+    };
+
+    // Remember manual sidebar toggles as the new default state. On desktop the
+    // lg:drawer-open class must follow the checkbox or the sidebar would stay
+    // pinned (or remain an overlay) against the saved choice.
+    (function () {
+      const toggle = document.getElementById('app-drawer');
+      if (!toggle) return;
+      const drawer = toggle.closest('.drawer');
+      toggle.addEventListener('change', function () {
+        if (drawer) drawer.classList.toggle('lg:drawer-open', toggle.checked);
+        fetch('/settings/sidebar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'application/json'
+          },
+          body: 'open=' + (toggle.checked ? '1' : '0')
+        }).catch(function () { /* keep the UI usable offline */ });
+      });
+    })();
+  </script>
+</body>
+</html>

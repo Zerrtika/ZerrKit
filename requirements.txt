@@ -1,0 +1,3 @@
+# Runtime dependencies (Python 3.10+): Sanic for the web server, loguru for logging.
+sanic>=25,<26
+loguru>=0.8,<1

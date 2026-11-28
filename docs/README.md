@@ -1,0 +1,27 @@
+# Documentation
+
+`README.md` is the quick start and feature overview for **ZerrKit - Power User
+Toolkit**. These files go deeper into the local core and its extensions:
+
+| File | What it covers |
+| --- | --- |
+| [architecture.md](architecture.md) | Modules, request flow, SQLite schema, settings keys, process control, logging |
+| [plugins.md](plugins.md) | Manifest fields, install/lifecycle, launchers, requirements, marketplace plugins |
+| [pages.md](pages.md) | Plugin-contributed web pages and JSON endpoints (`pages.py`) |
+| [hooks.md](hooks.md) | `{{HOOK:name}}` insertion points, registration, handlers, add/remove/update checklist |
+| [endpoints.md](endpoints.md) | Complete HTTP endpoint reference |
+| [updates.md](updates.md) | App version checks, git updates and the plugin marketplace catalog format |
+
+## Keeping docs current
+
+These documents are part of the codebase, not an afterthought. When you change
+extension metadata, pages, hooks, endpoints or the DB schema, update the matching
+file in this folder in the same change.
+
+Conventions used here:
+
+- Paths are relative to the repository root unless stated otherwise.
+- `key` always means a plugin key from `plugins/<key>/` and the `plugins` DB row.
+- Code references use backticks (e.g. `plugins.plugin_hooks()`).
+- Runtime dependencies are Sanic (web framework) and loguru (logging);
+  documentation examples should otherwise stay standard-library only.
