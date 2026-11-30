@@ -1,0 +1,103 @@
+# ZerrKit - Power User Toolkit
+
+A local web control panel for host services and marketplace plugins, built with
+**Sanic** and **loguru**. It shows service statuses, starts/stops/restarts
+services, enables and configures plugins, and ships a console TUI plus a Tkinter
+GUI in the standalone builds.
+
+> **Security:** this app has **no authentication**. On a normal host it binds to
+> `127.0.0.1` by default. Inside the container it binds to `0.0.0.0` so Docker
+> port publishing works — always publish to the host's loopback address
+> (`127.0.0.1:8765:8765`) and never expose the port on an untrusted network.
+
+## Quick start
+
+```bash
+docker run -d \
+  --name zerrkit \
+  --restart unless-stopped \
+  -p 127.0.0.1:8765:8765 \
+  -v zerrkit-runtime:/app/runtime \
+  -v zerrkit-logs:/app/logs \
+  zerrtika/zerrkit:latest
+```
+
+Open <http://127.0.0.1:8765>. The container publishes port **8765** and includes
+a healthcheck on `/health`.
+
+### Docker Compose
+
+```yaml
+services:
+  zerrkit:
+    image: zerrtika/zerrkit:0.0.2
+    container_name: zerrkit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./runtime:/app/runtime
+      - ./logs:/app/logs
+```
+
+A complete example is in
+[`docker-compose.example.yml`](https://github.com/Zerrtika/ZerrKit/blob/main/docker-compose.example.yml).
+
+## Tags
+
+| Tag | Meaning |
+| --- | --- |
+| `latest` | Most recent published release |
+| `0.0.2` | Exact release, matching `version.json` in the GitHub repository |
+
+Every tag is built from the matching committed source on GitHub (not from local
+working-tree changes), with OCI `org.opencontainers.image.*` metadata labels
+(version, revision, source URL, documentation and build time).
+
+## Volumes and persistence
+
+| Container path | Purpose |
+| --- | --- |
+| `/app/runtime` | SQLite database (`control_panel.db`), service state and service logs |
+| `/app/logs` | Application logs |
+
+Mount both to keep state across rebuilds. Installed plugins live in the sibling
+`zerrkit_plugins` repository, which is not included in this image; use the
+marketplace on a host install if you need plugins.
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `CONTROL_PANEL_PORT` | Bind port when no `--port` is passed (default `8765`) |
+| `ZBCP_VERBOSE=1` | Mirror logs to the container console |
+| `ZBCP_NO_BROWSER=1` | Do not open a browser from the TUI |
+| `ZBCP_DATA_DIR` | Move the persistent data root |
+| `ZBCP_PLUGINS_ROOT` | Point at a plugin repository directory |
+
+The image's `CMD` runs `python control_panel/app.py --host 0.0.0.0 --port 8765`.
+You can override it to pass other flags, for example `--verbose`.
+
+## What is inside
+
+- Homepage widgets for enabled services; start/stop/restart with a confirmation
+  step and an on-demand log viewer.
+- Plugin pages, the marketplace and the template hook system; host OS detection
+  decides which plugins can be installed and enabled.
+- `/settings` (bind IP, sidebar), `/applog`, `/maintenance`, `/ai` and `/health`.
+- The published catalog and plugin sources are in the separate
+  [zerrkit_plugins](https://github.com/Zerrtika/zerrkit_plugins) repository.
+
+## Links
+
+- Source: <https://github.com/Zerrtika/ZerrKit>
+- Issues: <https://github.com/Zerrtika/ZerrKit/issues>
+- Documentation: <https://github.com/Zerrtika/ZerrKit/tree/main/docs>
+- Plugin marketplace catalog: <https://github.com/Zerrtika/zerrkit_plugins>
+- Image: <https://hub.docker.com/r/zerrtika/zerrkit>
+
+## Licence and credits
+
+Maintained by **Zerrtika**. Runtime dependencies: Sanic and loguru. Only approved
+third-party runtime dependencies are used; the desktop builds use PyInstaller as
+a build-only tool.

@@ -2,10 +2,10 @@
 # WARNING: the control panel has NO authentication. The host-side port is
 # published on 127.0.0.1 only; do not change it to 0.0.0.0 on an untrusted network.
 services:
-  control-panel:
+  zerrkit:
     build: .
-    image: zerrkit-control-panel:local
-    container_name: zerrkit-control-panel
+    image: zerrkit:local
+    container_name: zerrkit
     restart: unless-stopped
     # --host 0.0.0.0 is required so Docker's port publishing can reach the app.
     command: ["python", "control_panel/app.py", "--host", "0.0.0.0", "--port", "8765"]
