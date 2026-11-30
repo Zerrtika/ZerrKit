@@ -21,6 +21,8 @@ the DB and runs legacy migrations. `plugins.plugin_directory()` resolves a DB
 | `show_json_config` | Default `true`; set `false` to hide the raw JSON textarea on Configure |
 | `pages` | Plugin-contributed pages (up to 20); entries may declare `live` sections — see [pages.md](pages.md) |
 | `hooks` | Template insertion points — see [hooks.md](hooks.md) |
+| `dependencies` | Optional list of plugin keys (max 10) that must be installed first and enabled before this plugin can be enabled |
+| `home_widget_only` | For a service plugin, skip the core-generated homepage card; the plugin renders its own card through the `home_widgets` hook instead |
 
 Service plugins need at least one platform with a launcher. Dashboard plugins
 may list platforms with an empty `launcher` to advertise where they work.
@@ -44,7 +46,9 @@ stop a running service first, then replace the folder and keep the saved
 configuration when the new manifest accepts it. The catalog format is described
 in [updates.md](updates.md).
 
-- **Enable**: checks OS compatibility and PATH requirements.
+- **Enable**: checks OS compatibility, PATH requirements and declared plugin
+  dependencies (a dependency must be installed and enabled first). Install only
+  requires the dependency to be present, so either plugin can be installed first.
 - **Disable**: stops a running service, then clears `enabled`.
 - **Configure**: edits name, description and (for services) listen/forward
   addresses and timeout. Forward settings live in `config.target_host` /
@@ -61,7 +65,10 @@ in [updates.md](updates.md).
   `zerrkit_plugins/plugins/simplereverseproxy/.panel-config.json` on each start;
   `main.py` uses the same `source_*` / `target_*` names and accepts CLI
   overrides for manual runs and tests. An unconfigured proxy has port 0 and
-  refuses to start until the addresses are saved.
+  refuses to start until the addresses are saved. Version 0.0.2 sets
+  `home_widget_only` and contributes its homepage card through the
+  `home_widgets` hook (`pages.py` + `home_widget.html`), reusing the core card's
+  data attributes so Start/Stop/Restart, details and the log modal still work.
 - **System Monitor** (`system_monitor`): dashboard plugin with `port: 0`, no
   launcher. It provides pages and the navbar hook; disabling it removes them.
   Its `/processes` page declares `live: "processes"` and its `live_data()`
@@ -102,6 +109,81 @@ cards (one settings card per row); missing libraries can be installed through a
 fixed winget command with a copyable terminal-command alternative. The archive
 keeps `plugin.json` at its root plus `pages.py`, its modules, templates and
 `collect.ps1`.
+
+## Docker plugins
+
+Two cross-platform dashboard plugins manage Docker from the host. Both require
+the `docker` executable on PATH, open no port and launch no service of their own.
+Their helper commands pass `CREATE_NO_WINDOW` on Windows, so the windowless GUI
+never flashes a console during the five-second polls (System Monitor's PowerShell
+sampling is hidden for the same reason).
+
+### Docker Toolkit (`docker_toolkit`, 0.0.16)
+
+Pages: `/docker/containers`, `/docker/compose`, `/docker/volumes`,
+`/docker/networks`, `/docker/settings`, plus `/api/docker/*` handlers. Every
+list is a responsive card grid with one card per row; no HTML tables remain.
+
+- **Containers**: start, stop, restart, remove and on-demand logs. Containers
+  owned by the proxy plugin — identified by the `zerrkit.managed_by` label, the
+  `zbc-proxy-*` name or the Compose project label `caddy`/`haproxy` — are listed
+  read-only with a badge beside the status badge and a bottom-right **Manage
+  proxy** link to `/proxy/caddy` or `/proxy/haproxy`. The JSON actions reject
+  them, and they are excluded from homepage counts.
+- **Compose CRUD**: projects are discovered under the configured Compose root;
+  proxy-owned projects are skipped via the `zerrkit.managed_by` marker. The
+  editor has a file tree for `compose.yaml`, `.env` and extra files, and a
+  synchronised syntax-highlight layer with a linter and autocomplete. YAML is
+  checked for a `services:` block, obsolete `version:`, two-space indentation,
+  tabs, duplicate keys and unbalanced quotes; `.env` files are checked for
+  `KEY=value` form and duplicates. Compose keys autocomplete while typing or on
+  Ctrl+Space (Tab/click to accept). Saves use the POST bridge, so other form
+  values are never lost.
+- **Volumes and networks**: create, remove and prune. Volume creation has a
+  driver selector (local/tmpfs/nfs/cifs/vfs) and an **Advanced options**
+  collapse with labels, driver `key=value` options and an optional absolute
+  host path (local driver only), sent as repeated `--label` / `--opt` flags.
+  Bound paths are remembered in `settings.json` and shown on the card.
+- **Daemon check**: `docker info` (cached three seconds) drives a warning banner
+  and **Start Docker** button on every page when the service is offline. The
+  button uses a fixed per-OS command: Docker Desktop's known executable on
+  Windows, non-interactive `sudo systemctl/service start docker` on Linux, or
+  `open -a Docker` on macOS.
+- **Persistence**: settings, volumes and Compose projects live in
+  `zerrkit_plugins/runtime/plugin_data/docker_toolkit/` (override with
+  `ZBCP_DATA_DIR` in frozen builds), outside the plugin folder, so marketplace
+  updates keep them; older in-folder files are migrated on first load.
+- A `home_widgets` hook adds a homepage card with daemon state and container
+  counts, refreshed every five seconds.
+
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.12)
+
+Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
+`/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
+implemented. The manifest declares `dependencies: ["docker_toolkit"]`, so that
+plugin must be installed and enabled first.
+
+- Both proxy pages have a port selector, an env editor, an additional-file
+  browser (`extra/` mounted read-only into the container) and a native config
+  editor (`Caddyfile` / `haproxy.cfg`) with highlighting, advisory lint and
+  autocomplete. The HAProxy keyword list covers `resolvers` sections.
+- Caddy plugins are Go module paths (optionally `@version`) turned into
+  `xcaddy build --with` lines in a generated Dockerfile; without plugins the
+  stock `caddy:2` image is used.
+- Saving regenerates the Compose project in the persistent
+  `zerrkit_plugins/runtime/plugin_data/reverse_proxy_toolkit/projects/` folder;
+  Deploy runs `docker compose up -d`, and status polls every five seconds.
+- Containers left running by an update are detected by labels/name regardless
+  of `docker compose ps`, listed as **From previous install** with Stop /
+  Remove / Redeploy actions. Stopped containers in the current project are not
+  flagged (`ps -aq`). Legacy config/project files found in the plugin folder are
+  listed with size and modification time and can be copied into the persistent
+  root with a warning that they may be incompatible. Each proxy page shows only
+  its own files; Global settings shows all.
+- Save actions are AJAX-only, so edits in other fields survive. Generated
+  Compose files carry a `zerrkit.managed_by` marker that hides them from Docker
+  Toolkit. A `home_widgets` card shows deployed/running counts and offers
+  **Deploy all enabled**.
 
 ## Adding a plugin
 

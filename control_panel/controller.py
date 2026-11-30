@@ -8,15 +8,54 @@ through the same functions the web UI uses (see services.py).
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import webbrowser
+from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
 try:
     import app
     import settings
+    from paths import app_root
 except ImportError:  # when imported as a package (python -m control_panel.controller)
     from . import app, settings
+    from .paths import app_root
+
+
+def restart_process(
+    *, windowless: bool = False, start_server: bool = False
+) -> tuple[bool, str]:
+    """Start a fresh copy of this application with the same arguments.
+
+    The current process must stop its web server first (and exit shortly after
+    this call), otherwise the new copy cannot bind the same port. ``windowless``
+    is set by the GUI so the replacement does not open a console window.
+    ``start_server`` adds ``--start-server`` so the replacement starts the web
+    server on its own.
+    """
+    args = [arg for arg in sys.argv[1:] if arg != "--start-server"]
+    if start_server:
+        args.append("--start-server")
+    if getattr(sys, "frozen", False):
+        argv = [sys.executable, *args]
+    else:
+        argv = [sys.executable, sys.argv[0], *args]
+    kwargs: dict[str, Any] = {"cwd": str(app_root()), "shell": False}
+    if windowless and os.name == "nt" and not getattr(sys, "frozen", False):
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        if pythonw.is_file():
+            argv[0] = str(pythonw)
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        subprocess.Popen(argv, **kwargs)
+    except OSError as exc:
+        logger.error("Could not restart the application: {}", exc)
+        return False, f"Could not restart the app: {exc}"
+    logger.info("Restarting application: {}", " ".join(argv))
+    return True, "Restarting the application…"
 
 
 class ServerController:
@@ -70,6 +109,16 @@ class ServerController:
         stopped, stop_message = self.stop()
         started, start_message = self.start()
         return started, f"{stop_message} {start_message}".strip()
+
+    def restart_app(
+        self, *, windowless: bool = False, start_server: bool = False
+    ) -> tuple[bool, str]:
+        """Stop this server and launch a fresh process (applies code changes)."""
+        if self.running:
+            ok, message = self.stop()
+            logger.info("Server stopped for app restart: ok={} | {}", ok, message)
+        app.set_restart_callback(None)
+        return restart_process(windowless=windowless, start_server=start_server)
 
     def open_in_browser(self) -> tuple[bool, str]:
         """Open the running server's homepage (once per controller)."""

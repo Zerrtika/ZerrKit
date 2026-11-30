@@ -1,5 +1,5 @@
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-xl font-semibold">Service widgets</h2>
+      <h2 class="text-xl font-semibold">Widgets</h2>
       <div class="flex flex-wrap items-center gap-3">
         <span class="text-sm text-base-content/60">
           <strong id="running-count" class="text-base-content">{{RUNNING}}</strong> /
@@ -16,6 +16,10 @@
 
     <section id="widget-grid" class="grid grid-cols-1 gap-4">
 {{CARDS}}
+    </section>
+
+    <section id="plugin-widgets" class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+{{HOOK:home_widgets}}
     </section>
 
   <dialog id="log-dialog" class="modal modal-bottom sm:modal-middle">
@@ -56,11 +60,16 @@
       const cards = Array.from(document.querySelectorAll('[data-service]'));
 
       // Widget columns: 1, 2 or 3 cards per row; remember the choice locally.
-      const grid = document.getElementById('widget-grid');
+      // Applies to both the service grid and the plugin-contributed hook widgets.
+      const grids = ['widget-grid', 'plugin-widgets']
+        .map(function (id) { return document.getElementById(id); })
+        .filter(Boolean);
       const columnButtons = Array.from(document.querySelectorAll('[data-cols]'));
       function setColumns(count) {
-        grid.classList.remove('cols-1', 'cols-2', 'cols-3');
-        grid.classList.add('cols-' + count);
+        grids.forEach(function (grid) {
+          grid.classList.remove('cols-1', 'cols-2', 'cols-3');
+          grid.classList.add('cols-' + count);
+        });
         for (const button of columnButtons) {
           const active = button.dataset.cols === String(count);
           button.classList.toggle('btn-active', active);

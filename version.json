@@ -1,4 +1,4 @@
 {
-  "version": "0.0.1",
-  "notes": "Initial release of ZerrKit - Power User Toolkit (Sanic web UI, console TUI and desktop GUI)."
+  "version": "0.0.2",
+  "notes": "Plugin widgets, Docker/Reverse Proxy toolkits, full-app restart and Compose editor lint."
 }

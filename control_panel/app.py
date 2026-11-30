@@ -1320,8 +1320,13 @@ async def homepage(request):
 
     def build() -> str:
         items = statuses()
-        cards = "\n".join(_render_card(item) for item in items)
-        if not cards:
+        hook_only = {
+            row["key"] for row in plugins.all_plugins() if row.get("home_widget_only")
+        }
+        cards = "\n".join(
+            _render_card(item) for item in items if item["key"] not in hook_only
+        )
+        if not cards and not plugins.plugin_hooks("home_widgets"):
             cards = (
                 '<p class="empty">No plugins are enabled yet. '
                 '<a class="link" href="/plugins">Manage plugins</a>.</p>'
@@ -1761,6 +1766,49 @@ async def plugin_page(request, catchall):
     if page is None:
         return _not_found()
     return await _work(_plugin_page_response, page, _query(request))
+
+
+def _plugin_post_response(
+    page: dict, query: dict[str, list[str]], form: dict[str, list[str]]
+) -> HTTPResponse:
+    """POST bridge for plugin JSON handlers: form fields arrive as query-style lists.
+
+    Plugin pages are matched by the same registry as GET pages. Only ``json``
+    pages accept POST; the declared handler receives the merged dict-of-lists,
+    so existing handlers that take a single ``query`` argument keep working.
+    """
+    try:
+        module = plugins.load_page_module(str(page["key"]))
+        handler = getattr(module, str(page["handler"]), None)
+        if not callable(handler):
+            return _not_found()
+        payload = {key: list(values) for key, values in query.items()}
+        for key, values in form.items():
+            payload[key] = payload.get(key, []) + list(values)
+        result = handler(payload)
+        if not isinstance(result, dict):
+            raise ValueError("JSON page handler must return an object.")
+        return _json(result)
+    except (plugins.PluginError, OSError, ValueError) as exc:
+        logger.warning("Plugin POST {} failed: {}", page.get("path"), exc)
+        return _json({"ok": False, "message": str(exc)[:300]})
+    except Exception:
+        logger.exception("Unexpected error in plugin POST {}", page.get("path"))
+        return _json({"ok": False, "message": "Plugin action failed."})
+
+
+@app.post("/<catchall:path>")
+async def plugin_page_post(request, catchall):
+    """Dispatch form POSTs to enabled plugin JSON pages (POST bridge)."""
+    path = "/" + catchall.lstrip("/")
+    pages = await _work(plugins.plugin_pages)
+    page = next(
+        (item for item in pages if item["path"] == path and item.get("kind") == "json"),
+        None,
+    )
+    if page is None:
+        return _not_found()
+    return await _work(_plugin_post_response, page, _query(request), _form(request))
 
 
 # --- in-process server ---------------------------------------------------------

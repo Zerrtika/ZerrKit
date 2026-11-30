@@ -82,7 +82,7 @@ PATH_SUFFIXES = (".bat", ".cmd", ".sh", ".py", ".exe", ".bin")
 MANIFEST_KEYS = (
     "key", "name", "description", "version", "author", "platforms",
     "requirements", "type", "host", "port", "start_timeout", "enabled",
-    "config", "show_json_config", "pages", "hooks",
+    "config", "show_json_config", "pages", "hooks", "dependencies", "home_widget_only",
 )
 
 
@@ -403,6 +403,25 @@ def _requirement_list(value: Any, field: str) -> list[dict[str, str]]:
     return result
 
 
+def _dependency_list(value: Any, field: str) -> list[str]:
+    """Normalize plugin dependencies to a list of unique manifest keys."""
+    value = _decode(value)
+    if value is None:
+        value = []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or len(value) > 10:
+        raise PluginError(f"{field} must be a list of at most 10 plugin keys.")
+    result: list[str] = []
+    for item in value:
+        key = _text(item, field, limit=32, required=True)
+        if not KEY_RE.match(key):
+            raise PluginError(f"{field} entry '{key}' is not a valid plugin key.")
+        if key not in result:
+            result.append(key)
+    return result
+
+
 def _platform_map(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Normalize ``platforms`` to ``{os: {launcher, requirements}}``.
 
@@ -708,6 +727,28 @@ def missing_requirements(row: dict[str, Any], host_os: str | None = None) -> lis
     return [item["name"] for item in host_requirements(row, host_os) if not item["satisfied"]]
 
 
+def dependency_keys(row: dict[str, Any]) -> list[str]:
+    """Plugin keys this plugin declares as dependencies, validated."""
+    try:
+        return _dependency_list(row.get("dependencies"), "dependencies")
+    except PluginError:
+        return []
+
+
+def missing_dependencies(row: dict[str, Any], *, require_enabled: bool = True) -> list[str]:
+    """Dependency keys that are missing (and, by default, not enabled).
+
+    Installs only require the dependency to be present so the two plugins can
+    be installed in any order; enabling additionally requires it to be enabled.
+    """
+    missing: list[str] = []
+    for key in dependency_keys(row):
+        other = db.get_plugin(key)
+        if other is None or (require_enabled and not other.get("enabled")):
+            missing.append(key)
+    return missing
+
+
 def validate_manifest(data: dict[str, Any], *, exclude_key: str | None = None) -> dict[str, Any]:
     """Validate and normalize a manifest. Raises ``PluginError`` on bad input."""
     if not isinstance(data, dict):
@@ -797,6 +838,15 @@ def validate_manifest(data: dict[str, Any], *, exclude_key: str | None = None) -
 
     pages = _page_map(data.get("pages"))
     hooks = _hook_map(data.get("hooks"))
+    dependencies = _dependency_list(data.get("dependencies"), "dependencies")
+
+    home_widget_only = data.get("home_widget_only", False)
+    if isinstance(home_widget_only, bool):
+        pass
+    elif isinstance(home_widget_only, int) and home_widget_only in (0, 1):
+        pass
+    else:
+        raise PluginError("home_widget_only must be true or false.")
 
     return {
         "key": key,
@@ -815,6 +865,8 @@ def validate_manifest(data: dict[str, Any], *, exclude_key: str | None = None) -
         "show_json_config": 1 if show_json else 0,
         "pages": json.dumps(pages, sort_keys=True),
         "hooks": json.dumps(hooks, sort_keys=True),
+        "dependencies": json.dumps(dependencies, sort_keys=True),
+        "home_widget_only": 1 if home_widget_only else 0,
     }
 
 
@@ -961,6 +1013,11 @@ def install_from_zip(data: bytes, filename: str) -> dict[str, Any]:
         key = manifest["key"]
         if db.get_plugin(key) is not None:
             raise PluginError(f"Plugin '{key}' is already installed.")
+        missing = missing_dependencies(manifest, require_enabled=False)
+        if missing:
+            raise PluginError(
+                f"Plugin '{key}' requires {', '.join(missing)} to be installed first."
+            )
         rel_dir = f"plugins/{key}"
         target = plugin_directory(rel_dir)
         if target.exists():
@@ -1049,6 +1106,11 @@ def set_enabled(key: str, enabled: bool) -> dict[str, Any]:
         missing = missing_requirements(plugin)
         if missing:
             raise PluginError(f"Missing host requirement(s): {', '.join(missing)}.")
+        dependencies = missing_dependencies(plugin)
+        if dependencies:
+            raise PluginError(
+                f"Enable required plugin(s) first: {', '.join(dependencies)}."
+            )
     db.update_plugin(key, {"enabled": 1 if enabled else 0})
     logger.info("Plugin {} {}", key, "enabled" if enabled else "disabled")
     return db.get_plugin(key) or plugin

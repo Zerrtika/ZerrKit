@@ -92,6 +92,17 @@ called with the request's parsed query dict (`dict[str, list[str]]`).
 - Exceptions are logged; HTML failures return 404 and JSON failures are handled
   by the core error path.
 
+### POST bridge
+
+Plugin page paths are also available through a core catch-all POST route. Only
+`kind: json` pages accept POST: the declared handler is called with one
+dict-of-lists that merges URL query arguments and form fields (form values win
+on duplicate names). No manifest change is needed — a handler written for GET
+query values works unchanged. This is how the Docker Toolkit editor sends large
+file contents without putting them in a URL. Errors return a JSON object with
+`ok: false` and a short `message`. HTML handlers stay GET-only; use an AJAX POST
+to a JSON page followed by a reload when a form must change page state.
+
 Templates are resolved through `plugins.page_template_path()`, which validates
 the path stays inside the plugin folder.
 

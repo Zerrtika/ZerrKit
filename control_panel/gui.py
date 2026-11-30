@@ -40,7 +40,8 @@ class ControlPanelGUI:
     """Tkinter window controlling the same server and services as the TUI."""
 
     def __init__(
-        self, root: tk.Tk, host: str, port: int, *, host_from_cli: bool = False
+        self, root: tk.Tk, host: str, port: int, *, host_from_cli: bool = False,
+        start_server: bool = False,
     ) -> None:
         self.root = root
         self.controller = controller.ServerController(
@@ -54,6 +55,9 @@ class ControlPanelGUI:
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._build_widgets()
         self._log("Ready. Version " + version.current_version())
+        if start_server:
+            ok, message = self.controller.start()
+            self._log(("[OK] " if ok else "[!] ") + message)
         root.after(POLL_MS, self._poll)
         root.after(REFRESH_MS, self._schedule_refresh)
 
@@ -85,6 +89,13 @@ class ControlPanelGUI:
             state=tk.NORMAL if version.is_git_checkout() else tk.DISABLED,
         )
         self.git_button.grid(row=0, column=2, sticky="e", padx=(6, 0))
+        ttk.Button(update, text="Restart app", command=lambda: self.restart_app(False)).grid(
+            row=1, column=0, sticky="w", pady=(6, 0)
+        )
+        ttk.Button(
+            update, text="Restart & start server",
+            command=lambda: self.restart_app(True),
+        ).grid(row=1, column=1, sticky="w", pady=(6, 0), padx=(6, 0))
         update.columnconfigure(0, weight=1)
 
         services_frame = ttk.LabelFrame(main, text="Services", padding=10)
@@ -250,6 +261,17 @@ class ControlPanelGUI:
 
         self._run(change, "Changing bind IP")
 
+    def restart_app(self, start_server: bool = False) -> None:
+        """Relaunch the app; optionally have the new process start the server."""
+        ok, message = self.controller.restart_app(
+            windowless=True, start_server=start_server
+        )
+        self._log(message)
+        if ok:
+            self.root.after(300, self.root.destroy)
+        else:
+            messagebox.showerror("Restart failed", message, parent=self.root)
+
     def on_close(self) -> None:
         if self.controller.running:
             ok, message = self.controller.stop()
@@ -273,6 +295,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--verbose", action="store_true",
         help="Mirror logs to the console (or set ZBCP_VERBOSE=1)",
     )
+    parser.add_argument(
+        "--start-server", action="store_true",
+        help="Start the web server automatically (used by Restart & start server)",
+    )
     args = parser.parse_args(argv)
     args.port = args.port or args.port_pos or int(os.environ.get("CONTROL_PANEL_PORT", "8765"))
     args.host_from_cli = args.host is not None
@@ -285,7 +311,8 @@ def main(argv: list[str] | None = None) -> int:
     logging_setup.configure(verbose=args.verbose or None)
     root = tk.Tk()
     ControlPanelGUI(
-        root, args.host, args.port, host_from_cli=args.host_from_cli
+        root, args.host, args.port, host_from_cli=args.host_from_cli,
+        start_server=args.start_server,
     )
     root.mainloop()
     return 0

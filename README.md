@@ -22,7 +22,8 @@ default.
 - Core tooling: AI Manager, an app log viewer, settings and a maintenance page
   that checks this repository for updates.
 - Console menu (TUI) and tkinter desktop GUI, both with start / stop / restart,
-  update and set-IP actions; optional Docker setup and a small POSIX fallback.
+  update, set-IP and full-app restart actions (to apply code changes); optional
+  Docker setup and a small POSIX fallback.
 - Single-file Windows executables built with `build.bat` (`Zerrkit.exe` for the
   TUI/server, `ZerrkitGUI.exe` for the GUI).
 
@@ -33,6 +34,8 @@ default.
 | **SimpleReverseProxy** | A configurable local reverse proxy. Set source and target addresses on its Configure page before starting. |
 | **System Monitor** | `/resources`, `/processes`, `/api/app-usage` and the live CPU/RAM navbar badge. |
 | **Win11GamingToolkit** | Windows 11 tweaks, libraries/services/telemetry controls, DNS latency checker and a per-process performance meter — all in one sidebar dropdown. |
+| **Docker Toolkit** | Containers, Compose projects with a file editor, volumes, networks and Docker paths. Checks the daemon as well as the CLI, with a Start Docker button; adds a homepage status card. |
+| **Reverse Proxy Toolkit** | Deploy Caddy and HAProxy via Compose; port selector, env vars, highlighted/linted `Caddyfile`/`haproxy.cfg` editors with autocomplete, extra files and a Caddy plugin builder. Requires Docker Toolkit. Adds a homepage status card. Nginx/Traefik are not implemented yet. |
 
 Install any of them from `/plugins/marketplace` in one click. Older Windows
 gaming plugins (Win11GamingTweaker, Win11DNSChecker and
@@ -48,7 +51,9 @@ to `127.0.0.1` by default and have **no authentication**.
 1. Install Python 3.10+ and the runtime dependencies:
    `python -m pip install -r requirements.txt` (a root `.venv` is used if present).
 2. Start a front end:
-   - Windows: `run.bat` (console TUI) or `run_gui.bat` (desktop GUI).
+   - Windows: `run.bat` (console TUI) or `run_gui.bat` (desktop GUI, uses
+     windowless `pythonw.exe` so no extra console window appears). Double-click
+     `run_gui.vbs` for a launch with no terminal window at all.
    - macOS/Linux: `chmod +x run.sh run_gui.sh` once, then `./run.sh` or
      `./run_gui.sh` (the GUI needs tkinter).
    - Add `--verbose` / `-v` to mirror logs to the console.
@@ -87,12 +92,20 @@ Full guides are in [`docs/README.md`](docs/README.md).
 
 Planned directions for the toolkit (not yet available):
 
+- **Authentication** — optional login/token so the panel can be exposed beyond
+  loopback; keep the local-only default.
+- **AI assistant** — in-panel help for setup, diagnosis and plugin configuration.
+- **Automation toolkit** — schedule recurring host tasks, triggers and workflows.
+- **File toolkit** — browse, organize and convert files (e.g. format conversion)
+  from the panel.
+- **Developer toolkit** — utilities for developers: logs, generators, env/secret
+  helpers and repo shortcuts.
+- **Database toolkit** — manage MySQL/MariaDB, PostgreSQL, MongoDB and other
+  local databases: connections, queries, imports/exports and backups.
+- **Backup toolkit** — scheduled and manual backups of host files, databases and
+  plugin state, with restore and retention rules.
 - **Multi-host management** — register several hosts and control them from one
   panel.
-- **Reverse proxy management** — manage multiple routes and proxy instances
-  without editing each plugin by hand.
-- **Docker container management** — list, start, stop and inspect containers.
-- **Docker Compose management** — deploy and update compose-defined stacks.
 - **Firewall management** — inspect and change firewall rules/profiles.
 - **Core Linux system management** — services, packages, logs and system
   settings on Linux hosts.

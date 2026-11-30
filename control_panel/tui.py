@@ -56,6 +56,8 @@ def render_menu(controller: ServerController) -> None:
     print("  5) Set bind IP")
     print("  6) Check for update")
     print("  7) Update via git")
+    print("  8) Restart app (apply code changes)")
+    print("  9) Restart app & start server")
     print("  0) Quit")
     print()
     print("  Services:")
@@ -195,6 +197,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Mirror logs to the console (or set ZBCP_VERBOSE=1)",
     )
+    parser.add_argument(
+        "--start-server", action="store_true",
+        help="Start the web server automatically (used by option 9)",
+    )
     args = parser.parse_args(argv)
     args.port = args.port or args.port_pos or int(os.environ.get("CONTROL_PANEL_PORT", "8765"))
     args.host_from_cli = args.host is not None
@@ -208,6 +214,9 @@ def main(argv: list[str] | None = None) -> int:
     controller = ServerController(
         args.host, args.port, host_from_cli=args.host_from_cli
     )
+    if args.start_server:
+        ok, message = controller.start()
+        print(("[OK] " if ok else "[!] ") + message)
     try:
         while True:
             render_menu(controller)
@@ -231,6 +240,14 @@ def main(argv: list[str] | None = None) -> int:
                 check_update()
             elif choice == "7":
                 check_update(git_update=True)
+            elif choice == "8":
+                ok, message = controller.restart_app()
+                print(("[OK] " if ok else "[!] ") + message)
+                break  # the replacement process takes over this console
+            elif choice == "9":
+                ok, message = controller.restart_app(start_server=True)
+                print(("[OK] " if ok else "[!] ") + message)
+                break
             else:
                 print("Unknown option.")
                 pause()

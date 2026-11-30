@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS plugins (
     show_json_config INTEGER NOT NULL DEFAULT 1,
     pages          TEXT NOT NULL DEFAULT '{}',
     hooks          TEXT NOT NULL DEFAULT '{}',
+    dependencies   TEXT NOT NULL DEFAULT '[]',
+    home_widget_only INTEGER NOT NULL DEFAULT 0,
     builtin        INTEGER NOT NULL DEFAULT 0,
     installed_at   TEXT NOT NULL
 );
@@ -157,6 +159,14 @@ def init_db() -> None:
             conn.execute("ALTER TABLE plugins ADD COLUMN pages TEXT NOT NULL DEFAULT '{}'")
         if "hooks" not in columns:
             conn.execute("ALTER TABLE plugins ADD COLUMN hooks TEXT NOT NULL DEFAULT '{}'")
+        if "dependencies" not in columns:
+            conn.execute(
+                "ALTER TABLE plugins ADD COLUMN dependencies TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "home_widget_only" not in columns:
+            conn.execute(
+                "ALTER TABLE plugins ADD COLUMN home_widget_only INTEGER NOT NULL DEFAULT 0"
+            )
         if "launcher" in columns or "launcher_posix" in columns:
             _migrate_legacy_launchers(conn)
         # LocalhostRouter and System Monitor are published in the plugin

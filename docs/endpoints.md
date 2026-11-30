@@ -4,7 +4,8 @@ Routes are served by Sanic (`app.py`); every response carries `Cache-Control:
 no-store` and `X-Content-Type-Options: nosniff`. Keys in paths are resolved
 through DB-backed registries; request data never becomes a command or filesystem
 path. Plugin-contributed paths exist only while the owning plugin is enabled
-(see [pages.md](pages.md)).
+(see [pages.md](pages.md)). A final catch-all POST route dispatches form bodies
+to enabled plugin JSON pages; every other POST route above wins over it.
 
 ## Pages
 
@@ -29,6 +30,13 @@ path. Plugin-contributed paths exist only while the owning plugin is enabled
 | GET | `/win11-gaming/telemetry` | Telemetry services and registry tweaks (Win11GamingToolkit plugin) |
 | GET | `/win11-gaming-dns` | DNS latency checker, custom servers, apply/restore (Win11GamingToolkit plugin) |
 | GET | `/win11-gaming-performance` | Performance meter: toggle, process/interval controls, bottleneck, eight graphs (Win11GamingToolkit plugin) |
+| GET | `/docker/containers` | Container list with start/stop/restart/remove/logs (Docker Toolkit plugin) |
+| GET | `/docker/compose` | Compose projects plus a file tree/editor for Compose, `.env` and extra files (Docker Toolkit plugin) |
+| GET | `/docker/volumes` | Volume list, create/remove/prune (Docker Toolkit plugin) |
+| GET | `/docker/networks` | Network list, create/remove/prune (Docker Toolkit plugin) |
+| GET | `/docker/settings` | Compose projects path, volumes path and timeout (Docker Toolkit plugin) |
+| GET | `/proxy/caddy\|haproxy` | Port selector, env editor, linted/highlighted config editor, additional files and deployment controls (Reverse Proxy Toolkit plugin) |
+| GET | `/proxy/settings` | Global proxy network, data path, ACME email and bulk deploy (Reverse Proxy Toolkit plugin) |
 
 Sort fields: `pid`, `name`, `cpu`, `memory`, `started`; direction `asc` or
 `desc`. `?refresh=1` forces a new resource sample instead of the 2-second cache.
@@ -59,6 +67,22 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | GET | `/api/gaming-performance/sample` | Latest sample, history, settings and `presentmon` flag; JSON `ok`, `monitoring` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/settings?action=toggle\|process\|interval\|install_presentmon\|presence\|leave&...` | Save on/off, PID/name or interval, start PresentMon's fixed winget install, or keep/stop page-scoped monitoring via a heartbeat; JSON `ok`, `message` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-tweaks/apply?action=tweak&key=&value=on\|off` | Apply/restore a tweak; JSON `ok`, `message`, `current`, `state`, `state_kind` (Win11GamingToolkit plugin) |
+| GET | `/api/docker/service?action=status` | Docker CLI/daemon status: `state` (`running`, `stopped`, `cli_missing`), `version`, `running`/`total` containers (Docker Toolkit plugin) |
+| POST | `/api/docker/service` | `action=start` runs a fixed per-OS Docker startup command (Docker Desktop path, `systemctl`/`service` via non-interactive sudo, or `open -a Docker`) and waits for the daemon; JSON `ok`, `message`, `state` |
+| GET | `/api/docker/containers?action=logs&target=` | Container logs (`text`); start/stop/restart/remove use POST |
+| GET | `/api/docker/compose?action=files&project=&file=` | Compose project file tree/selection and file `content` |
+| POST | `/api/docker/containers\|volumes\|networks` | `action=start\|stop\|restart\|remove\|logs\|prune\|create` on a validated target; JSON `ok`, `message`, optional `text` (Docker Toolkit plugin) |
+| POST | `/api/docker/compose` | `action=up\|down\|restart\|stop\|logs\|new\|save\|new_file\|delete_file\|delete_project`; form fields `project`, `file`, `content`, `name`; JSON `ok`, `message` |
+| POST | `/api/docker/settings` | `action=save` with `compose_root`, `volumes_root`, `timeout`; JSON `ok`, `message`, `settings` |
+| GET | `/api/proxy/deploy?action=logs\|status&proxy=` | Proxy log/status text (Reverse Proxy Toolkit plugin) |
+| GET | `/api/proxy/deploy?action=summary` | Page-wide proxy status: `enabled`, `deployed`, `running` key lists and display `names` (no `proxy` parameter needed) |
+| GET | `/api/proxy/files?action=list&proxy=` | Additional project files (JSON `files` map) |
+| POST | `/api/proxy/config` | `action=save\|reset` with `proxy`, `image`, `plugin` (Caddy xcaddy modules, repeatable), `env_key`, `env_value` (repeatable), `config`, `port_host`/`port_container`/`port_protocol` (repeatable), `enabled`, `generate` (load starter config); JSON `ok`, `message` |
+| POST | `/api/proxy/files` | `action=save\|new\|delete` with `proxy`, `file`, `content`; edits additional files under the project's `extra/` folder |
+| POST | `/api/proxy/deploy` | `action=up\|down\|restart\|logs\|status` with a fixed proxy key; JSON `ok`, `message`, optional `text` |
+| GET | `/api/proxy/container?action=list&proxy=` | Proxy containers found by labels/name, including leftovers from updates |
+| POST | `/api/proxy/container` | `action=stop\|remove\|redeploy` with `proxy` and a validated `target` container ID; redeploy removes stale containers then deploys the current Compose project |
+| POST | `/api/proxy/settings` | `action=save\|create_network\|deploy_all\|stop_all\|import_legacy`; `import_legacy` copies previous-version state/config/project files into the persistent data root; JSON `ok`, `message` |
 | GET | `/logs/<key>` | Service log tail (~20 KB) |
 | GET | `/logs/<key>/download` | Full service log as plain text |
 | GET | `/static/<file>` | Vendored CSS/JS assets and JetBrains Mono `.woff2` fonts only |
