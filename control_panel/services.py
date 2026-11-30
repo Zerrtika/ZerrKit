@@ -437,6 +437,58 @@ def restart(spec: ServiceSpec) -> tuple[bool, str]:
     return started, f"{message} {start_message}".strip()
 
 
+_TAIL_CHUNK = 8192
+
+
+def _decode_tail(raw: bytes) -> str:
+    """Match Path.read_text()'s UTF-8 + universal-newline handling."""
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _read_tail(path: Path, count: int) -> tuple[str, int]:
+    """Return ``(tail_text, total_lines)`` by scanning backwards from EOF.
+
+    Reads in bounded chunks and retains only the last ``count`` lines, so a large
+    log is never decoded into one big string. The retained tail starts after a
+    line break, which is always a safe place to decode. Counting the exact total
+    still walks the file, but in bounded chunks instead of one big read.
+    """
+    with path.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        position = handle.tell()
+        if not position:
+            return "", 0
+        total_breaks = 0
+        raw = b""
+        collecting = True
+        newer_starts_lf = False
+        while position > 0:
+            chunk_size = min(_TAIL_CHUNK, position)
+            position -= chunk_size
+            handle.seek(position)
+            chunk = handle.read(chunk_size)
+            total_breaks += (
+                chunk.count(b"\n") + chunk.count(b"\r") - chunk.count(b"\r\n")
+            )
+            # A CRLF split across two chunks is counted twice above; it is one
+            # line break, so subtract the duplicate.
+            if chunk.endswith(b"\r") and newer_starts_lf:
+                total_breaks -= 1
+            newer_starts_lf = chunk.startswith(b"\n")
+            if collecting:
+                raw = chunk + raw
+                breaks = raw.count(b"\n") + raw.count(b"\r") - raw.count(b"\r\n")
+                if count > 0 and breaks > count:
+                    # Drop the oldest (possibly partial) line; keep a line boundary.
+                    text = _decode_tail(raw)
+                    text = text[text.find("\n") + 1:]
+                    collecting = False
+    if collecting:
+        text = _decode_tail(raw)
+    total = total_breaks + (0 if text.endswith("\n") else 1)
+    return text, total
+
+
 def read_log(
     spec: ServiceSpec, lines: int | None = None, limit: int | None = None
 ) -> tuple[str, bool]:
@@ -445,16 +497,16 @@ def read_log(
     ``lines`` keeps only the last N lines, ``limit`` only the last N bytes.
     With neither set the whole file is returned (used for downloads).
     """
+    truncated = False
     try:
-        text = spec.log_file.read_text(encoding="utf-8", errors="replace")
+        if lines and lines > 0:
+            tail, total = _read_tail(spec.log_file, lines)
+            text = "".join(tail.splitlines(keepends=True)[-lines:])
+            truncated = total > lines
+        else:
+            text = spec.log_file.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return "(no log yet — start the service to create one)", False
-    truncated = False
-    if lines and lines > 0:
-        rows = text.splitlines(keepends=True)
-        if len(rows) > lines:
-            text = "".join(rows[-lines:])
-            truncated = True
     if limit and limit > 0 and len(text) > limit:
         text = text[-limit:]
         truncated = True

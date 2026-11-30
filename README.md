@@ -7,6 +7,8 @@ the host OS, only runs compatible extensions, and keeps settings in a local
 SQLite database. There is **no authentication** — it binds to `127.0.0.1` by
 default.
 
+![ZerrKit homepage with enabled plugin widgets and the sidebar](docs/images/homepage.png)
+
 ## Features
 
 - **Modular, plugin-driven design** — the core is a shell for extensions. Add
@@ -51,6 +53,7 @@ to `127.0.0.1` by default and have **no authentication**.
 1. Install Python 3.10+ and the runtime dependencies:
    `python -m pip install -r requirements.txt` (a root `.venv` is used if present).
 2. Start a front end:
+
    - Windows: `run.bat` (console TUI) or `run_gui.bat` (desktop GUI, uses
      windowless `pythonw.exe` so no extra console window appears). Double-click
      `run_gui.vbs` for a launch with no terminal window at all.

@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -98,6 +99,19 @@ def _response(
     if headers:
         combined.update(headers)
     return HTTPResponse(body=body, status=status, content_type=content_type, headers=combined)
+
+
+# Caches are keyed by the resolved path string and bounded. A changed file is
+# picked up after an app restart (development expectation); 404/OSError handling
+# stays with the callers because read_bytes/read_text still raise as before.
+@lru_cache(maxsize=64)
+def _cached_static_bytes(path: str) -> bytes:
+    return Path(path).read_bytes()
+
+
+@lru_cache(maxsize=64)
+def _cached_text(path: str) -> str:
+    return Path(path).read_text(encoding="utf-8")
 
 
 def _html_page(page: str) -> HTTPResponse:
@@ -385,7 +399,7 @@ def _render_hooks(content: str, query: dict[str, list[str]]) -> str:
                 template = plugins.page_template_path(
                     hook["key"], str(hook["template"])
                 )
-                fragment = template.read_text(encoding="utf-8")
+                fragment = _cached_text(str(template.resolve()))
                 for token, value in values.items():
                     fragment = fragment.replace(str(token), str(value))
                 rendered_parts.append(fragment)
@@ -402,10 +416,10 @@ def _render_page(
     template: Path, replacements: dict[str, str], *, active: str,
     query: dict[str, list[str]], live_sections: str = "",
 ) -> str:
-    content = template.read_text(encoding="utf-8")
+    content = _cached_text(str(template.resolve()))
     for token, value in replacements.items():
         content = content.replace(token, value)
-    shell = (TEMPLATES / "page.html").read_text(encoding="utf-8")
+    shell = _cached_text(str((TEMPLATES / "page.html").resolve()))
     page_links = plugins.plugin_pages()
     bind = settings.bind_host()
     loopback = settings.is_loopback(bind)
@@ -1508,7 +1522,13 @@ async def static_file(request, path):
         return _not_found()
     mime = mimetypes.guess_type(name)[0] or "text/plain"
     content_type = mime + ("; charset=utf-8" if mime.startswith("text/") else "")
-    return _response(await _work(target.read_bytes), content_type)
+    # Only static assets get a cache lifetime; _SECURE_HEADERS still supplies
+    # X-Content-Type-Options and dynamic responses keep their no-store default.
+    return _response(
+        await _work(_cached_static_bytes, str(target.resolve())),
+        content_type,
+        headers={"Cache-Control": "public, max-age=600"},
+    )
 
 
 @app.get("/plugins")
