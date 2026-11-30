@@ -25,6 +25,22 @@ docker run -d \
 Open <http://127.0.0.1:8765>. The container publishes port **8765** and includes
 a healthcheck on `/health`.
 
+### CLI only: no TUI and no GUI
+
+Unlike the desktop executable, the image has **no console TUI and no desktop
+GUI**. Its entry point runs the Sanic web server directly as a CLI process and
+binds to `0.0.0.0` inside the container so Docker port publishing works. Flags
+passed to `docker run` (or Compose `command:`) are forwarded to the server:
+
+```bash
+docker run --rm -p 127.0.0.1:9000:8765 zerrtika/zerrkit:latest --port 9000
+docker run --rm -p 127.0.0.1:8765:8765 zerrtika/zerrkit:latest --verbose
+```
+
+`--gui`, `--tui` and `--interactive` are rejected with a clear error instead of
+starting an interface that could not be reached inside a container. `--server`
+is accepted and ignored for compatibility with the standalone executable.
+
 ### Docker Compose
 
 ```yaml
@@ -71,12 +87,13 @@ marketplace on a host install if you need plugins.
 | --- | --- |
 | `CONTROL_PANEL_PORT` | Bind port when no `--port` is passed (default `8765`) |
 | `ZBCP_VERBOSE=1` | Mirror logs to the container console |
-| `ZBCP_NO_BROWSER=1` | Do not open a browser from the TUI |
+| `ZBCP_NO_BROWSER=1` | Do not open a browser (no TUI in the image) |
 | `ZBCP_DATA_DIR` | Move the persistent data root |
 | `ZBCP_PLUGINS_ROOT` | Point at a plugin repository directory |
 
-The image's `CMD` runs `python control_panel/app.py --host 0.0.0.0 --port 8765`.
-You can override it to pass other flags, for example `--verbose`.
+The image's `ENTRYPOINT` is `python docker_entrypoint.py`. It always starts the
+web server, defaulting to `--host 0.0.0.0 --port 8765`; any extra arguments are
+forwarded as CLI flags, for example `--verbose`.
 
 ## What is inside
 

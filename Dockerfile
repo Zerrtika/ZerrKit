@@ -23,4 +23,8 @@ EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3).read()" || exit 1
 
-CMD ["python", "control_panel/app.py", "--host", "0.0.0.0", "--port", "8765"]
+# The container is a CLI web server only: no console TUI and no desktop GUI.
+# The entry point always runs the Sanic server, bound to 0.0.0.0 by default,
+# and forwards extra `docker run` arguments as CLI flags (--port, --verbose).
+# TUI/GUI flags are rejected with a clear error.
+ENTRYPOINT ["python", "docker_entrypoint.py"]

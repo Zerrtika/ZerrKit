@@ -7,8 +7,9 @@ services:
     image: zerrkit:local
     container_name: zerrkit
     restart: unless-stopped
-    # --host 0.0.0.0 is required so Docker's port publishing can reach the app.
-    command: ["python", "control_panel/app.py", "--host", "0.0.0.0", "--port", "8765"]
+    # The image entry point runs the web server as a CLI process, bound to
+    # 0.0.0.0 by default. Add flags here only if needed, e.g.
+    # command: ["--port", "9000", "--verbose"]
     ports:
       - "127.0.0.1:8765:8765"
     environment:
