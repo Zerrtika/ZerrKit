@@ -41,6 +41,7 @@ try:
     import version
     from loguru import logger
     from marketplace import MarketplaceError
+    import scheduler
     from plugins import PluginError
     from services import (
         clear_log,
@@ -54,7 +55,9 @@ try:
     )
     import plugins
 except ImportError:  # when imported as a package (python -m control_panel.app)
-    from . import ai, host, logging_setup, marketplace, paths, settings, version
+    from . import (
+        ai, host, logging_setup, marketplace, paths, scheduler, settings, version,
+    )
     from loguru import logger
     from .marketplace import MarketplaceError
     from .plugins import PluginError
@@ -319,6 +322,10 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
     # nav names (e.g. a plugin page called "services" vs the old Home item).
     def page_marker(page: dict) -> str:
         return f"plugin:{page['key']}:{page['name']}"
+    clock = (
+        '<circle cx="12" cy="12" r="9"></circle>'
+        '<path d="M12 7v5l3 2"></path>'
+    )
 
     def page_item(page: dict) -> str:
         return item(
@@ -367,6 +374,7 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
 {item("/plugins", "Plugins", "plugins", grid)}
 {item("/plugins/marketplace", "Marketplace", "marketplace", listing)}
 {item("/ai", "AI Manager", "ai", sparkles)}
+{item("/scheduler", "Scheduler", "scheduler", clock)}
 {plugin_items}
 {item("/applog", "App log", "applog", document)}
 {item("/settings", "Settings", "settings", sliders)}
@@ -949,6 +957,173 @@ def _render_update_card(check: dict[str, Any]) -> str:
     if not check.get("ok"):
         alert = (
             '<div role="alert" class="alert alert-warning">'
+# --- Scheduler -------------------------------------------------------------------
+
+def _job_id(value: str) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _render_job_form(job: dict | None, error: str = "") -> str:
+    """Create/edit form for a scheduled job (config stays editable as JSON)."""
+    types = scheduler.available_job_types()
+    intervals = scheduler.interval_options()
+    editing = job is not None
+    job = job or {}
+    name = html.escape(str(job.get("name") or ""), quote=True)
+    selected_type = str(job.get("job_type") or "service_action")
+    if selected_type not in types:
+        selected_type = next(iter(types), "service_action")
+    selected_interval = int(job.get("interval_seconds") or 300)
+    if all(value != selected_interval for value, _ in intervals):
+        intervals = [(selected_interval, scheduler.format_interval(selected_interval)), *intervals]
+    type_options = "\n".join(
+        f'            <option value="{html.escape(str(key), quote=True)}"'
+        f'{" selected" if key == selected_type else ""}>'
+        f'{html.escape(str(info["label"]))}</option>'
+        for key, info in types.items()
+    )
+    interval_options = "\n".join(
+        f'            <option value="{value}"'
+        f'{" selected" if value == selected_interval else ""}>{html.escape(label)}</option>'
+        for value, label in intervals
+    )
+    config_value = job.get("config") or "{}"
+    if isinstance(config_value, str):
+        try:
+            config_value = json.dumps(json.loads(config_value), indent=2, ensure_ascii=False)
+        except ValueError:
+            pass
+    else:
+        config_value = json.dumps(config_value, indent=2, ensure_ascii=False)
+    config_text = html.escape(str(config_value))
+    enabled = bool(job.get("enabled", 1))
+    action = f"/scheduler/{int(job['id'])}/edit" if editing else "/scheduler"
+    descriptions = " · ".join(
+        f"{info['label']}: {info['description']}" for info in types.values() if info.get("description")
+    )
+    error_html = (
+        f'<div role="alert" class="alert alert-error mb-4">{html.escape(error)}</div>'
+        if error else ""
+    )
+    return f"""    {error_html}
+    <section class="card card-border bg-base-100 max-w-3xl">
+      <form method="post" action="{action}" class="card-body gap-4">
+        <h3 class="card-title text-base">{'Edit' if editing else 'New'} scheduled job</h3>
+        <label class="form-control w-full">
+          <span class="label-text">Name</span>
+          <input class="input input-sm w-full" type="text" name="name" maxlength="80" required value="{name}" placeholder="Nightly maintenance">
+        </label>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="form-control">
+            <span class="label-text">Job type</span>
+            <select class="select select-sm w-full" name="job_type" id="job-type">
+{type_options}
+            </select>
+          </label>
+          <label class="form-control">
+            <span class="label-text">Run every</span>
+            <select class="select select-sm w-full" name="interval">
+{interval_options}
+            </select>
+          </label>
+        </div>
+        <label class="form-control w-full">
+          <span class="label-text">Config (JSON object)</span>
+          <textarea class="textarea textarea-sm w-full font-mono" name="config" rows="6">{config_text}</textarea>
+          <span class="label-text-alt">Job config is passed to the handler as a dict — never as a command.</span>
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <input class="checkbox checkbox-sm" type="checkbox" name="enabled" value="1"{" checked" if enabled else ""}>
+          Enabled
+        </label>
+        <p class="text-xs text-base-content/60">{html.escape(descriptions)}</p>
+        <div class="card-actions">
+          <button type="submit" class="btn btn-sm btn-primary">Save job</button>
+          <a class="btn btn-sm btn-ghost" href="/scheduler">Back to scheduler</a>
+        </div>
+      </form>
+    </section>"""
+
+
+def _render_jobs(
+    query: dict[str, list[str]], job_id: int | None = None, error: str = ""
+) -> dict[str, str]:
+    jobs = db.list_scheduled_jobs()
+    types = scheduler.available_job_types()
+    cards: list[str] = []
+    for job in jobs:
+        key = html.escape(str(job["id"]), quote=True)
+        name = html.escape(str(job["name"]))
+        name_attr = html.escape(str(job["name"]), quote=True)
+        type_label = html.escape(str(types.get(job["job_type"], {}).get("label") or job["job_type"]))
+        last_run = html.escape(str(job["last_run_at"] or "—"))
+        result = str(job["last_result"] or "n/a")
+        result_class = {"success": "badge-success", "failed": "badge-error"}.get(result, "badge-ghost")
+        last_result = html.escape(result)
+        message = html.escape(str(job["last_message"] or ""))
+        enabled_badge = (
+            '<span class="badge badge-sm badge-soft badge-success">Enabled</span>'
+            if job["enabled"] else
+            '<span class="badge badge-sm badge-soft badge-ghost">Disabled</span>'
+        )
+        toggle_label = "Disable" if job["enabled"] else "Enable"
+        cards.append(f"""      <article class="card card-border bg-base-100" data-job="{key}">
+        <div class="card-body gap-2">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="card-title text-base break-words">{name}</h3>
+              <p class="text-xs text-base-content/60"><code>{type_label}</code> &middot; {html.escape(scheduler.format_interval(int(job['interval_seconds'])))}</p>
+            </div>
+            <div class="flex flex-col items-end gap-1">
+              {enabled_badge}
+              <span class="badge badge-sm badge-soft {result_class}" data-role="result">{last_result}</span>
+            </div>
+          </div>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt class="text-base-content/60">Last run</dt><dd data-role="last-run">{last_run}</dd>
+            <dt class="text-base-content/60">Last result</dt><dd class="break-words" data-role="message">{message or '—'}</dd>
+          </dl>
+          <div class="card-actions flex-wrap gap-2">
+            <form method="post" action="/scheduler/{key}/run"><button type="submit" class="btn btn-sm">Run now</button></form>
+            <button type="button" class="btn btn-sm btn-ghost" data-scheduler-log="{key}" data-scheduler-name="{name_attr}">Run log</button>
+            <a class="btn btn-sm btn-ghost" href="/scheduler/{key}/edit">Edit</a>
+            <form method="post" action="/scheduler/{key}/toggle"><button type="submit" class="btn btn-sm">{toggle_label}</button></form>
+            <form method="post" action="/scheduler/{key}/delete"><button type="submit" class="btn btn-sm btn-error" data-confirm="Delete {name_attr} and its run log?">Delete</button></form>
+          </div>
+        </div>
+      </article>""")
+    listing = "\n".join(cards) or (
+        '<p class="text-base-content/60">No jobs yet. <a class="link" href="/scheduler/new">Create one</a>.</p>'
+    )
+    return {
+        "{{JOBS}}": listing,
+        "{{JOB_COUNT}}": str(len(jobs)),
+        "{{FORM}}": _render_job_form(db.get_scheduled_job(job_id), error) if job_id else "",
+    }
+
+
+def _job_log_payload(job_id: int, lines: int) -> dict[str, Any]:
+    job = db.get_scheduled_job(job_id)
+    if job is None:
+        return {"ok": False, "message": "Job not found.", "runs": []}
+    result = scheduler.run_log(job_id, lines)
+    runs = [
+        {
+            "id": int(run["id"]),
+            "started_at": str(run["started_at"]),
+            "finished_at": str(run["finished_at"] or "—"),
+            "result": str(run["result"]),
+            "message": str(run["message"] or ""),
+            "output": str(run["output"] or ""),
+        }
+        for run in result["runs"]
+    ]
+    return {"ok": True, "job_id": job_id, "name": job["name"], "runs": runs}
+
+
             + html.escape(str(check.get("error") or "Update check failed."))
             + "</div>"
         )
@@ -1802,6 +1977,55 @@ def _plugin_post_response(
         handler = getattr(module, str(page["handler"]), None)
         if not callable(handler):
             return _not_found()
+@app.get("/scheduler")
+async def scheduler_page(request):
+    query = _query(request)
+    return _html_page(await _work(lambda: _render_page(
+        TEMPLATES / "scheduler.html", _render_jobs(query),
+        active="scheduler", query=query,
+    )))
+
+
+@app.get("/scheduler/new")
+async def scheduler_new_page(request):
+    query = _query(request)
+
+    def build() -> str:
+        values = _render_jobs(query)
+        values["{{FORM}}"] = _render_job_form(None)
+        return _render_page(
+            TEMPLATES / "scheduler.html", values,
+            active="scheduler", query=query,
+        )
+
+    return _html_page(await _work(build))
+
+
+@app.get("/scheduler/<job_id>/edit")
+async def scheduler_edit_page(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None or db.get_scheduled_job(parsed) is None:
+        return _not_found()
+    query = _query(request)
+    return _html_page(await _work(lambda: _render_page(
+        TEMPLATES / "scheduler.html", _render_jobs(query, parsed),
+        active="scheduler", query=query,
+    )))
+
+
+@app.get("/api/scheduler/runs/<job_id>")
+async def scheduler_runs(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None:
+        return _not_found()
+    raw = _query(request).get("lines", ["50"])[0]
+    try:
+        lines = min(max(int(raw), 1), 200)
+    except ValueError:
+        lines = 50
+    return _json(await _work(_job_log_payload, parsed, lines))
+
+
         payload = {key: list(values) for key, values in query.items()}
         for key, values in form.items():
             payload[key] = payload.get(key, []) + list(values)
@@ -2031,6 +2255,80 @@ def main(argv: list[str] | None = None) -> int:
 
     def request_restart(new_host: str) -> None:
         """Called from the restart thread when the bind IP changes in the UI."""
+def _save_job(form: dict[str, list[str]], query: dict[str, list[str]], job_id: int | None) -> HTTPResponse:
+    try:
+        values = scheduler.validate_job(
+            _field(form, "name"), _field(form, "job_type"),
+            _field(form, "interval"), _field(form, "config", "{}"),
+        )
+        values["enabled"] = _field(form, "enabled") in {"1", "true", "yes", "on"}
+        if job_id is None:
+            scheduler.create_job(values)
+            message = f"Created job '{values['name']}'."
+        else:
+            scheduler.update_job(job_id, values)
+            message = f"Saved job '{values['name']}'."
+    except ValueError as exc:
+        logger.warning("Scheduler form rejected: {}", exc)
+        return _html_page(_render_page(
+            TEMPLATES / "scheduler.html", _render_jobs(query, job_id, str(exc)),
+            active="scheduler", query=query,
+        ))
+    return _flash(True, message, "/scheduler")
+
+
+@app.post("/scheduler")
+async def create_scheduler_job(request):
+    form = _form(request)
+    return await _work(_save_job, form, _query(request), None)
+
+
+@app.post("/scheduler/<job_id>/edit")
+async def edit_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None or db.get_scheduled_job(parsed) is None:
+        return _not_found()
+    form = _form(request)
+    return await _work(_save_job, form, _query(request), parsed)
+
+
+@app.post("/scheduler/<job_id>/delete")
+async def delete_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None or db.get_scheduled_job(parsed) is None:
+        return _not_found()
+    await _work(db.delete_scheduled_job, parsed)
+    logger.info("Deleted scheduled job {}", parsed)
+    return _flash(True, "Deleted the scheduled job.", "/scheduler")
+
+
+@app.post("/scheduler/<job_id>/toggle")
+async def toggle_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None:
+        return _not_found()
+    job = await _work(db.get_scheduled_job, parsed)
+    if job is None:
+        return _not_found()
+    enabled = not bool(job["enabled"])
+    await _work(scheduler.set_enabled, parsed, enabled)
+    return _flash(True, f"Job {'enabled' if enabled else 'disabled'}.", "/scheduler")
+
+
+@app.post("/scheduler/<job_id>/run")
+async def run_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None:
+        return _not_found()
+    try:
+        queued = await _work(scheduler.run_now, parsed)
+    except ValueError:
+        return _not_found()
+    if not queued:
+        return _flash(False, "That job is already running.", "/scheduler")
+    return _flash(True, "Job queued; check Run log for the result.", "/scheduler")
+
+
         nonlocal next_host
         next_host = new_host
         if runner is not None:
@@ -2090,3 +2388,8 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+            # Jobs run only while the web server is up (TUI, GUI and server-only
+            # launches all use this class); one shared thread per process.
+            scheduler.start()
+            scheduler.stop()
+            scheduler.stop()

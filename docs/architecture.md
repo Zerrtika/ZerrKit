@@ -6,6 +6,7 @@
 | --- | --- |
 | `control_panel/app.py` | HTTP routes, HTML assembly, template rendering, hook/page dispatch, server entry point |
 | `control_panel/ai.py` | AI Manager: provider definitions, key validation/masking, model fetch, cache and sorting |
+| `control_panel/scheduler.py` | In-process scheduler: job-type registry, interval dispatch, execution and bounded run logs |
 | `control_panel/services.py` | DB-backed service specs, port status, start/stop/restart, service logs |
 | `control_panel/plugins.py` | Manifest validation, zip install, enable/disable/configure, plugin path resolution, page/hook registries |
 | `control_panel/db.py` | SQLite schema and short-lived connections |
@@ -105,6 +106,11 @@ statuses refresh every two seconds. Only the main thread touches tkinter.
 
 `db.init_db()` creates missing columns on older databases. Always add a column
 there and a default when extending the schema.
+- `scheduled_jobs`: job definitions (`name`, `job_type`, `interval_seconds`,
+  JSON `config`, `enabled`, `next_run_at`, `last_run_at`, `last_result`,
+  `last_message`). `job_type` is a registry name, never a command.
+- `job_runs`: one row per execution (`started_at`, `finished_at`, `result`,
+  `message`, `output`); capped at 100 per job.
 
 ## Service control
 
@@ -169,6 +175,27 @@ A new `logs/control_panel_<timestamp>_<PID>.log` is created for each app start.
 Service output stays in `runtime/logs/<key>.log`. The app log viewer
 (`/applog`) shows the last 200 lines of the current session file, auto-refreshes
 through `/api/live`, and loads more lines or downloads via `/api/app-log?lines=N`.
+
+## Scheduler
+
+`/scheduler` is a core page (not a plugin). `scheduler.py` runs one daemon thread
+while the Sanic server is up, started by `SanicServer._serve()` and stopped by its
+`finally` block, so every launch mode (TUI, GUI, server-only) shares the same
+lifecycle. Every five seconds it dispatches jobs whose `next_run_at` has passed,
+advancing the next run before launching so a slow job cannot run twice at once.
+Each run gets its own daemon thread; a set of running job IDs prevents overlap.
+Results update `last_run_at` / `last_result` / `last_message` on the job row and
+append a `job_runs` record with captured output, then prune to 100 runs.
+
+Job types are resolved through a registry: `service_action` is built in and
+starts/stops/restarts a DB-registered service; plugins can export more types by
+defining `SCHEDULER_JOBS` in `pages.py` (a dict of `label`, `description`,
+`handler` and `default_config`), discovered by `scheduler.available_job_types()`
+from enabled plugins. The handler receives the validated JSON config as a plain
+dict — HTTP input never becomes a command or a filesystem path. A handler may
+return `{"ok", "message", "lines"}`; dict results without `lines` are serialized
+as the log output. The DDNS Toolkit exports a `ddns_sync` job this way and
+creates its managed job when settings are saved.
 
 ## Resource monitoring
 

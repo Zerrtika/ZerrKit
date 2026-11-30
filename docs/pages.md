@@ -91,6 +91,12 @@ called with the request's parsed query dict (`dict[str, list[str]]`).
   it for its "Perf meter on" warning.
 - Exceptions are logged; HTML failures return 404 and JSON failures are handled
   by the core error path.
+- Scheduler jobs: `SCHEDULER_JOBS` is an optional dict of job types a plugin
+  exports to the core scheduler (no manifest field). Each entry has `label`,
+  `description`, `handler` (a function name in `pages.py`) and `default_config`.
+  The handler is called with the job's validated JSON config and returns a dict
+  with `ok`, `message` and optional `lines` for the run log. DDNS Toolkit exports
+  `ddns_sync`; see [architecture.md](architecture.md#scheduler).
 
 ### POST bridge
 

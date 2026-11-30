@@ -1,0 +1,121 @@
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-xl font-semibold">Scheduler</h2>
+        <p class="text-sm text-base-content/60">
+          {{JOB_COUNT}} scheduled job(s). Each job shows its latest run and result; open
+          <span class="font-medium">Run log</span> to inspect every execution.
+        </p>
+      </div>
+      <a class="btn btn-sm btn-primary" href="/scheduler/new">New job</a>
+    </div>
+
+{{FORM}}
+
+    <section class="grid grid-cols-1 gap-4">
+{{JOBS}}
+    </section>
+
+    <p class="mt-4 text-sm text-base-content/60">
+      Job types are registry entries (built-in actions or handlers exported by enabled plugins), never
+      commands from the form. The scheduler runs while the web server is running and keeps the last
+      100 executions per job.
+    </p>
+
+  <dialog id="scheduler-log-dialog" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box w-11/12 max-w-4xl">
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2" aria-label="Close run log">&#10005;</button>
+      </form>
+      <h3 class="text-lg font-bold" id="scheduler-log-title">Run log</h3>
+      <div class="flex flex-wrap items-center gap-2 py-3">
+        <label class="text-sm" for="scheduler-log-lines">Show last</label>
+        <select id="scheduler-log-lines" class="select select-sm">
+          <option value="10" selected>10 runs</option>
+          <option value="25">25 runs</option>
+          <option value="50">50 runs</option>
+        </select>
+        <span id="scheduler-log-status" class="text-sm text-base-content/60" role="status"></span>
+      </div>
+      <div id="scheduler-log-body" class="max-h-[55vh] space-y-3 overflow-auto"><p>Loading&hellip;</p></div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>close</button></form>
+  </dialog>
+
+  <script>
+    (function () {
+      document.addEventListener('submit', function (event) {
+        const button = event.target.querySelector('[data-confirm]');
+        if (button && !window.confirm(button.dataset.confirm)) event.preventDefault();
+      });
+
+      const dialog = document.getElementById('scheduler-log-dialog');
+      const title = document.getElementById('scheduler-log-title');
+      const body = document.getElementById('scheduler-log-body');
+      const lines = document.getElementById('scheduler-log-lines');
+      const status = document.getElementById('scheduler-log-status');
+      let currentId = null;
+
+      function resultClass(result) {
+        return result === 'success' ? 'badge-success' :
+          result === 'failed' ? 'badge-error' : 'badge-ghost';
+      }
+
+      async function loadLog() {
+        if (!currentId) return;
+        status.textContent = 'Loading\u2026';
+        try {
+          const response = await fetch('/api/scheduler/runs/' + encodeURIComponent(currentId) +
+            '?lines=' + encodeURIComponent(lines.value), { cache: 'no-store' });
+          const data = await response.json();
+          if (!data.ok) throw new Error(data.message || 'Could not load run log');
+          if (!data.runs.length) {
+            body.innerHTML = '<p class="text-sm text-base-content/60">This job has not run yet.</p>';
+          } else {
+            body.replaceChildren.apply(body, data.runs.map(function (run) {
+              const card = document.createElement('div');
+              card.className = 'rounded-box border border-base-300 bg-base-200 p-3';
+              const head = document.createElement('div');
+              head.className = 'mb-2 flex flex-wrap items-center gap-2';
+              const badge = document.createElement('span');
+              badge.className = 'badge badge-sm badge-soft ' + resultClass(run.result);
+              badge.textContent = run.result;
+              const when = document.createElement('span');
+              when.className = 'text-xs text-base-content/60';
+              when.textContent = run.started_at + (run.finished_at && run.finished_at !== '\u2014' ? ' \u2192 ' + run.finished_at : '');
+              head.appendChild(badge);
+              head.appendChild(when);
+              if (run.message) {
+                const message = document.createElement('span');
+                message.className = 'text-sm break-words';
+                message.textContent = run.message;
+                head.appendChild(message);
+              }
+              const pre = document.createElement('pre');
+              pre.className = 'max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs';
+              pre.textContent = run.output || '(no output)';
+              card.appendChild(head);
+              card.appendChild(pre);
+              return card;
+            }));
+          }
+          status.textContent = '';
+        } catch (error) {
+          body.textContent = 'Could not load the run log.';
+          status.textContent = '';
+        }
+      }
+
+      document.addEventListener('click', function (event) {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        const button = target.closest('[data-scheduler-log]');
+        if (!button) return;
+        currentId = button.dataset.schedulerLog;
+        title.textContent = button.dataset.schedulerName + ' \u2014 run log';
+        body.textContent = 'Loading\u2026';
+        dialog.showModal();
+        loadLog();
+      });
+      lines.addEventListener('change', loadLog);
+    })();
+  </script>
