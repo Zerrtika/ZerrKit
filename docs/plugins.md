@@ -185,6 +185,39 @@ plugin must be installed and enabled first.
   Toolkit. A `home_widgets` card shows deployed/running counts and offers
   **Deploy all enabled**.
 
+## DDNS Toolkit (`ddns_toolkit`, 0.0.1)
+
+A cross-platform dashboard plugin (`type: widget`, `port: 0`, no launcher,
+empty platform launchers) that manages dynamic-DNS endpoints. It declares the
+`home_widgets` hook and four pages (`/ddns`, `/ddns/settings`, `/api/ddns`,
+`/api/ddns/status`). `pages.py` loads its sibling `ddns_core.py` through importlib.
+
+- **Endpoints**: each has a name, provider (`spaceship`, `cloudflare`, `duckdns`
+  or `noip`), domain, record (`@` for apex), A/AAAA type, TTL and credentials.
+  The TTL is a per-endpoint variable: it can be a number (60–86400 seconds) or a
+  `${NAME}` reference resolved from the plugin's environment map (or the panel
+  process environment) at sync time. Fixed-IP overrides and credentials accept
+  `${NAME}` references the same way. Secrets are masked in the UI; a masked or
+  blank field keeps the saved value. The endpoint card shows the resolved TTL
+  (or "unresolved" when a variable has no value). TTL is sent to Spaceship and
+  Cloudflare; DuckDNS and No-IP do not expose a TTL in their APIs.
+- **Providers** use fixed HTTPS URLs and stdlib `urllib`: Spaceship
+  `PUT /v1/dns/records/{domain}` with `X-API-Key`/`X-API-Secret` upserts A/AAAA
+  records; Cloudflare `/zones/{zone_id}/dns_records` with a bearer token;
+  DuckDNS `www.duckdns.org/update`; No-IP `dynupdate.no-ip.com/nic/update` with
+  basic auth. Before writing, Spaceship/Cloudflare list records to skip an
+  unchanged update. Public IP comes from ipify, or from the `DDNS_IPV4` /
+  `DDNS_IPV6` environment variables.
+- **Sync**: the interval selector offers 1/3/5/10/15/30 minutes and 1/3/6/12/24
+  hours. Saving settings creates/updates a managed `ddns_sync` scheduler job
+  (see [architecture.md](architecture.md#scheduler)); **Sync all now** runs it
+  immediately. Results are persisted and shown on the homepage card (enabled
+  endpoint count and last sync/result) and in the job's run log.
+- **Persistence**: settings, endpoints and environment variables live in
+  `zerrkit_plugins/runtime/plugin_data/ddns_toolkit/settings.json`
+  (`ZBCP_DATA_DIR` override), outside the plugin folder so marketplace updates
+  preserve them; older in-folder files are migrated on load.
+
 ## Adding a plugin
 
 Start from the sample at `/plugins/sample.zip`, edit `plugin.json`, keep all

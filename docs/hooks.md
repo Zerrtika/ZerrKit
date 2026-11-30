@@ -40,14 +40,14 @@ disabled.
 | Hook | Template location | Provider | Purpose |
 | --- | --- | --- | --- |
 | `navbar` | `zerrkit_plugins/plugins/system_monitor/navbar_usage.html` | System Monitor | Live CPU/RAM badge beside the backend status badge |
-| `home_widgets` | `zerrkit_plugins/plugins/simplereverseproxy/home_widget.html`, `zerrkit_plugins/plugins/docker_toolkit/home_widget.html`, `zerrkit_plugins/plugins/reverse_proxy_toolkit/home_widget.html` | SimpleReverseProxy, Docker Toolkit + Reverse Proxy Toolkit | Service/status cards on the homepage (all use the same 1/2/3 column layout) |
+| `home_widgets` | `zerrkit_plugins/plugins/simplereverseproxy/home_widget.html`, `zerrkit_plugins/plugins/docker_toolkit/home_widget.html`, `zerrkit_plugins/plugins/reverse_proxy_toolkit/home_widget.html`, `zerrkit_plugins/plugins/ddns_toolkit/home_widget.html` | SimpleReverseProxy, Docker Toolkit + Reverse Proxy Toolkit, DDNS Toolkit | Service/status cards on the homepage (all use the same 1/2/3 column layout) |
 
 Core markers: `control_panel/templates/page.html` in the navbar `navbar-end`
 element, and `control_panel/templates/index.html` in the `plugin-widgets`
 section below the service widget grid. Removing a plugin registration removes
 its fragment; no other core code needs editing. Both homepage fragments poll
-their own JSON endpoints every five seconds (Docker service status and proxy
-summary) rather than adding a new `/api/live` section.
+their own JSON endpoints every five seconds (Docker service status, proxy
+summary and `/api/ddns/status`) rather than adding a new `/api/live` section.
 
 ## Handler contract
 
