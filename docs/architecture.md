@@ -9,7 +9,9 @@
 | `control_panel/scheduler.py` | In-process scheduler: job-type registry, interval dispatch, execution and bounded run logs |
 | `control_panel/services.py` | DB-backed service specs, port status, start/stop/restart, service logs |
 | `control_panel/plugins.py` | Manifest validation, zip install, enable/disable/configure, plugin path resolution, page/hook registries |
-| `control_panel/db.py` | SQLite schema and short-lived connections |
+| `control_panel/db.py` | SQLite/PostgreSQL/MySQL schema, short-lived connections, portable upserts |
+| `control_panel/auth.py` | Optional login: PBKDF2 hashes, signed session cookies, failed-login throttle |
+| `control_panel/cache.py` | Shared TTL cache: in-memory default, optional Redis/Valkey backend |
 | `control_panel/settings.py` | Bind IP and sidebar default state |
 | `control_panel/host.py` | Single source of OS detection (`windows`, `linux`, `macos`) |
 | `control_panel/logging_setup.py` | loguru sinks: one `logs/` file per session, console only when verbose |
@@ -31,24 +33,29 @@ that split.
 1. Sanic routes core paths first (`@app.get` / `@app.post` in `app.py`). Handlers
    are `async`, but DB/process/template work is delegated with `asyncio.to_thread`
    so the event loop stays responsive. Core routes always win over plugin paths.
-2. Unknown GET paths fall through to a catch-all route, which checks
+2. When authentication is enabled (off by default), the `_auth_guard` request
+   middleware verifies the signed `zkit_session` cookie before any route runs.
+   Pages redirect to `/auth/login`; `/api/*` and JSON requests get `401`.
+   `/health`, `/static/*` and the two auth routes stay public.
+3. Unknown GET paths fall through to a catch-all route, which checks
    `plugins.plugin_pages()` and dispatches a match to the plugin's `pages.py`.
-3. `_render_page()` renders a template into `templates/page.html`, fills the
-   shared shell values, then calls `_render_hooks()` on the finished HTML so
-   `{{HOOK:name}}` markers in either the page template or the shell are filled.
-4. `plugins.plugin_pages()` and `plugins.plugin_hooks()` only return entries
+4. `_render_page()` renders a template into `templates/page.html`, fills the
+   shared shell values (including the navbar Log out control), then calls
+   `_render_hooks()` on the finished HTML so `{{HOOK:name}}` markers in either
+   the page template or the shell are filled.
+5. `plugins.plugin_pages()` and `plugins.plugin_hooks()` only return entries
    from **enabled** plugins. `app._nav()` turns pages that declare a `group`
    into one sidebar dropdown, ordered by each page's `order` value; ungrouped
    pages stay flat. Plugin nav items use a
    namespaced active marker (`plugin:<key>:<page>`) so a page named "services"
    cannot also highlight the core Home item.
-5. `templates/page.html` loads `static/live.js`, which polls `/api/live` every
+6. `templates/page.html` loads `static/live.js`, which polls `/api/live` every
    five seconds with only the sections listed in `<body data-live-sections>`.
    The response also carries the backend health flag, so the offline overlay
    needs no separate `/health` request. Only `/`, `/processes` and `/applog`
    request a page section; other pages request `usage` alone for the navbar
    badge. Pages and plugins register handlers with `window.zbcLive.on()`.
-6. `templates/page.html` owns the system-wide toast host and `window.zbcToast(message, ok)`.
+7. `templates/page.html` owns the system-wide toast host and `window.zbcToast(message, ok)`.
    Pages and plugins can call it after an AJAX action; the gaming tweaks plugin
    also refreshes its card values from the JSON response without a page reload.
 
@@ -63,6 +70,16 @@ server loop, closes idle connections and aborts stragglers (browser keep-alive
 sockets would otherwise keep `serve_forever()` waiting), then joins the thread
 before closing the loop. Access logs are off; requests are logged to loguru
 instead, and Sanic's own info logs are silenced outside `--verbose`.
+
+A published container image lives at `zerrtika/zerrkit` on Docker Hub (`latest`
+plus exact `version.json` tags). It is built from the matching committed GitHub
+source with OCI metadata labels. The image uses `docker_entrypoint.py` as its
+`ENTRYPOINT`: it is CLI-only (no TUI and no GUI), always runs `app.main()`,
+defaults to `--host 0.0.0.0` and forwards extra arguments as server flags. TUI
+and GUI flags are rejected with a clear error. The container binds `0.0.0.0`
+internally and must be published to the host loopback because auth is off by default.
+See `DOCKER_HUB_README.md` for run/compose examples and volumes. After a version
+push, the agent rebuilds and republishes the image (see `AGENTS.md`).
 
 `build.bat` uses PyInstaller (build-only, not in `requirements.txt`) to produce
 `dist/Zerrkit.exe` (TUI) and `dist/ZerrkitGUI.exe` (GUI), each with a Desktop
@@ -89,9 +106,17 @@ version checks and IP restarts in worker threads. Results are passed back
 through a `queue.Queue` and applied to widgets by a `root.after()` poll; service
 statuses refresh every two seconds. Only the main thread touches tkinter.
 
-## SQLite (`runtime/control_panel.db`)
+## Storage (`runtime/control_panel.db` by default)
 
-- `settings`: key/value rows. Known keys: `bind_host`, `sidebar_open`. Legacy
+`ZKIT_DB_TYPE` selects `sqlite` (default), `postgres` or `mysql`; the other
+`ZKIT_DB_*` variables supply the server host, port, database name and
+credentials. All backends share the same tables and queries — placeholders,
+upserts and `AUTO_INCREMENT`/identity columns are adapted in `db.py`. The
+backend is chosen once at startup; switching it does not migrate data.
+
+- `settings`: key/value rows. Known keys: `bind_host`, `sidebar_open`,
+  `auth_enabled`, `auth_username`, `auth_password_hash`, `auth_secret`,
+  `cache_enabled`, `cache_url`, `cache_ttl`. Legacy
   `<plugin_key>_seeded` rows are removed by `db.init_db()`.
 - `ai_keys`: one row per AI provider (`provider`, `api_key`, `base_url`,
   `updated_at`). Keys are plain text in this local DB; `ai.py` masks them for
@@ -103,14 +128,17 @@ statuses refresh every two seconds. Only the main thread touches tkinter.
   `plugins._decode()`.
 - `service_state`: persisted launcher PID (`pgid` column, a legacy name) and
   `started_at` per service key.
-
-`db.init_db()` creates missing columns on older databases. Always add a column
-there and a default when extending the schema.
 - `scheduled_jobs`: job definitions (`name`, `job_type`, `interval_seconds`,
   JSON `config`, `enabled`, `next_run_at`, `last_run_at`, `last_result`,
   `last_message`). `job_type` is a registry name, never a command.
 - `job_runs`: one row per execution (`started_at`, `finished_at`, `result`,
   `message`, `output`); capped at 100 per job.
+
+`db.init_db()` creates missing columns on older databases and works on all three
+backends (column discovery uses `PRAGMA` on SQLite and `information_schema` on
+PostgreSQL/MySQL). Always add a column there and a default when extending the
+schema. See [configuration.md](configuration.md) for auth, cache and backend
+details.
 
 ## Service control
 
@@ -139,42 +167,14 @@ provider only through `ai.get_provider()`; the base URL is validated to
 http(s) with no credentials or query string before it is saved. Requests use
 `urllib.request` with a fixed timeout and `shell=False` is not involved at all.
 
-Successful model lists are cached in memory for five minutes per provider; the
-cache identity includes the base URL and a SHA-256 of the key, so changing
-either invalidates it. `?refresh=1` forces a fetch. Prices are converted from
+Successful model lists are cached for five minutes per provider through the
+shared cache (in-memory by default, Redis/Valkey when enabled). The cache
+identity includes the base URL and a SHA-256 of the key, so changing either
+invalidates it and the key itself is never cached. `?refresh=1` forces a fetch. Prices are converted from
 OpenRouter's per-token strings to USD per million tokens; `-1` dynamic-router
 sentinels are flagged separately. `ai.sort_models()` keeps unpriced rows last
 in both directions. Errors are returned as JSON/HTML alerts, never raised into
 the request handler.
-
-## Updates and plugin marketplace
-
-The local version is the `version` field of `version.json` at the repository
-root. `version.check()` fetches the same file from the main repository
-(`REPOSITORIES.md`), falling back to the latest GitHub release tag, compares
-numeric version parts and caches the result for ten minutes. `/maintenance`
-renders the result; a `git` checkout also gets a **Update via git** button that
-runs the fixed argv `git pull --ff-only` with `shell=False` and a timeout. Any
-update requires a panel restart to load new code. No request data reaches the
-subprocess.
-
-`marketplace.catalog()` reads `marketplace.json` from the plugin repository,
-then the sibling `zerrkit_plugins/marketplace.json` checkout when offline, and
-finally lists `.zip` files through the GitHub contents API. Only HTTPS URLs on
-GitHub hosts are followed, downloads are size-capped and the same
-`plugins.install_from_zip()` validation applies. `/plugins/marketplace` shows
-catalog versions beside installed ones; installing stops a running service,
-replaces the plugin and restores its config and enabled state when possible.
-Both modules use short timeouts and in-memory caches; network failures produce
-a warning in the UI instead of an exception in the request handler. See
-[updates.md](updates.md) for the catalog format.
-
-## Logging
-
-A new `logs/control_panel_<timestamp>_<PID>.log` is created for each app start.
-Service output stays in `runtime/logs/<key>.log`. The app log viewer
-(`/applog`) shows the last 200 lines of the current session file, auto-refreshes
-through `/api/live`, and loads more lines or downloads via `/api/app-log?lines=N`.
 
 ## Scheduler
 
@@ -196,6 +196,35 @@ dict — HTTP input never becomes a command or a filesystem path. A handler may
 return `{"ok", "message", "lines"}`; dict results without `lines` are serialized
 as the log output. The DDNS Toolkit exports a `ddns_sync` job this way and
 creates its managed job when settings are saved.
+
+## Updates and plugin marketplace
+
+The local version is the `version` field of `version.json` at the repository
+root. `version.check()` fetches the same file from the main repository
+(`REPOSITORIES.md`), falling back to the latest GitHub release tag, compares
+numeric version parts and caches the result for ten minutes. `/maintenance`
+renders the result; a `git` checkout also gets a **Update via git** button that
+runs the fixed argv `git pull --ff-only` with `shell=False` and a timeout. Any
+update requires a panel restart to load new code. No request data reaches the
+subprocess.
+
+`marketplace.catalog()` reads `marketplace.json` from the plugin repository,
+then the sibling `zerrkit_plugins/marketplace.json` checkout when offline, and
+finally lists `.zip` files through the GitHub contents API. Only HTTPS URLs on
+GitHub hosts are followed, downloads are size-capped and the same
+`plugins.install_from_zip()` validation applies. `/plugins/marketplace` shows
+catalog versions beside installed ones; installing stops a running service,
+replaces the plugin and restores its config and enabled state when possible.
+Both modules use short timeouts and the shared cache; network failures produce
+a warning in the UI instead of an exception in the request handler. See
+[updates.md](updates.md) for the catalog format.
+
+## Logging
+
+A new `logs/control_panel_<timestamp>_<PID>.log` is created for each app start.
+Service output stays in `runtime/logs/<key>.log`. The app log viewer
+(`/applog`) shows the last 200 lines of the current session file, auto-refreshes
+through `/api/live`, and loads more lines or downloads via `/api/app-log?lines=N`.
 
 ## Resource monitoring
 

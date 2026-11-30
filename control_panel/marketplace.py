@@ -18,10 +18,9 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 try:
-    import host
-    import plugins
-    import version
+    from . import cache, host, plugins, version
 except ImportError:  # when control_panel/ is on sys.path
+    import cache
     import host
     import plugins
     import version
@@ -49,9 +48,6 @@ ALLOWED_HOSTS = {
     "github.com", "www.github.com", "raw.githubusercontent.com",
     "objects.githubusercontent.com", "codeload.github.com", "api.github.com",
 }
-
-_cache: dict[str, Any] | None = None
-
 
 class MarketplaceError(Exception):
     """A catalog, download or install failure safe to show in the UI."""
@@ -165,17 +161,9 @@ def _from_repository(data: bytes, *, prefix: str = "") -> list[dict[str, Any]]:
     return entries
 
 
-def catalog(*, force: bool = False) -> dict[str, Any]:
-    """Fetch and cache the available plugins. Never raises to the caller."""
-    global _cache
+def _load_catalog() -> dict[str, Any]:
+    """Fetch the catalog from the remote repository with local fallbacks."""
     now = time.time()
-    if (
-        not force
-        and _cache is not None
-        and now - float(_cache["at"]) < CACHE_SECONDS
-    ):
-        return dict(_cache["result"])
-
     entries: list[dict[str, Any]] = []
     source = ""
     error = ""
@@ -221,8 +209,17 @@ def catalog(*, force: bool = False) -> dict[str, Any]:
         "catalog_url": CATALOG_URL,
         "help_url": CATALOG_HELP,
     }
-    _cache = {"at": now, "result": dict(result)}
     return result
+
+
+def catalog(*, force: bool = False) -> dict[str, Any]:
+    """Fetch and cache the available plugins. Never raises to the caller.
+
+    The shared cache is in-process by default and optionally Redis/Valkey.
+    """
+    return cache.get_or_set(
+        "marketplace:catalog", CACHE_SECONDS, _load_catalog, force=force
+    )
 
 
 def available(*, force: bool = False) -> dict[str, Any]:

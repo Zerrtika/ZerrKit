@@ -20,8 +20,9 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 try:
-    from . import db
+    from . import cache, db
 except ImportError:  # when control_panel/ is on sys.path
+    import cache
     import db
 
 OPENROUTER = "openrouter"
@@ -130,6 +131,7 @@ def config(provider_key: str) -> dict[str, Any]:
 def _invalidate(provider_key: str) -> None:
     with _cache_lock:
         _cache.pop(provider_key, None)
+    cache.delete(f"ai:models:{provider_key}")
 
 
 def save_key(provider_key: str, api_key: str, base_url: str) -> dict[str, Any]:
@@ -316,26 +318,18 @@ def fetch_models(provider_key: str, *, force: bool = False) -> dict[str, Any]:
         if info["fixed_base_url"]
         else str(row.get("base_url") or info["default_base_url"])
     )
+    # Only the hash of the key is cached, never the key itself.
     identity = hashlib.sha256(
         f"{provider_key}|{base_url}|{api_key}".encode("utf-8")
     ).hexdigest()
-    with _cache_lock:
-        cached = _cache.get(provider_key)
-        if (
-            cached
-            and not force
-            and cached["identity"] == identity
-            and time.time() - cached["at"] < CACHE_SECONDS
-        ):
+    cache_key = f"ai:models:{provider_key}"
+    if not force:
+        cached = cache.get(cache_key)
+        if cached and cached.get("identity") == identity:
             return {**cached["payload"], "cached": True}
     result = _fetch(info, base_url, api_key)
     if result["ok"]:
-        with _cache_lock:
-            _cache[provider_key] = {
-                "identity": identity,
-                "at": time.time(),
-                "payload": result,
-            }
+        cache.set(cache_key, {"identity": identity, "payload": result}, CACHE_SECONDS)
     return result
 
 

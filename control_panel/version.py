@@ -17,9 +17,10 @@ from typing import Any
 from urllib.request import Request, urlopen
 
 try:
-    from . import host
+    from . import cache, host
     from .paths import app_root, resource_root
 except ImportError:  # when control_panel/ is on sys.path
+    import cache
     import host
     from paths import app_root, resource_root
 
@@ -36,9 +37,6 @@ REQUEST_TIMEOUT = 10  # seconds, per request
 MAX_RESPONSE_BYTES = 1024 * 1024
 CACHE_SECONDS = 600  # successful and failed checks are cached briefly
 FALLBACK_VERSION = "0.0.1"
-
-_cache: dict[str, Any] | None = None
-
 
 def current_version() -> str:
     """Read the local version, falling back to the built-in constant."""
@@ -84,23 +82,9 @@ def _fetch_json(url: str) -> dict[str, Any]:
     return parsed
 
 
-def check(*, force: bool = False) -> dict[str, Any]:
-    """Check the main repository for a newer version.
-
-    Returns a JSON-friendly dict: ``ok``, ``current``, ``latest``,
-    ``update_available``, ``checked_at``, ``notes``, ``error``,
-    ``release_url``, ``download_url`` and ``source``. Results are cached in
-    memory for ``CACHE_SECONDS``; ``force=True`` bypasses the cache.
-    """
-    global _cache
+def _check_uncached() -> dict[str, Any]:
+    """Perform one live update check; never raises to the caller."""
     now = time.time()
-    if (
-        not force
-        and _cache is not None
-        and now - float(_cache["at"]) < CACHE_SECONDS
-    ):
-        return dict(_cache["result"])
-
     current = current_version()
     latest = ""
     notes = ""
@@ -129,7 +113,7 @@ def check(*, force: bool = False) -> dict[str, Any]:
                 f"{second_error}. (version.json: {first_error})"
             )[:500]
 
-    result: dict[str, Any] = {
+    return {
         "ok": not error,
         "current": current,
         "latest": latest or None,
@@ -142,8 +126,17 @@ def check(*, force: bool = False) -> dict[str, Any]:
         "download_url": DOWNLOAD_URL,
         "is_git_checkout": is_git_checkout(),
     }
-    _cache = {"at": now, "result": dict(result)}
-    return result
+
+
+def check(*, force: bool = False) -> dict[str, Any]:
+    """Check for a newer version, cached for ``CACHE_SECONDS``.
+
+    Uses the shared cache (in-memory by default, Redis/Valkey when enabled in
+    Settings), so ``force=True`` bypasses every layer.
+    """
+    return cache.get_or_set(
+        "version:check", CACHE_SECONDS, _check_uncached, force=force
+    )
 
 
 def is_git_checkout() -> bool:

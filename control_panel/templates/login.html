@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="controlpanel">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - ZerrKit</title>
+  <link rel="stylesheet" href="/static/daisyui.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- Required: generates the Tailwind utility classes used below at runtime. -->
+  <script src="/static/tailwind-browser.js"></script>
+</head>
+<body class="bg-base-200">
+  <main class="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
+    <section class="card card-border bg-base-100 shadow-2xl w-full max-w-sm sm:max-w-md">
+      <div class="card-body gap-5 p-8 sm:p-10">
+        <div class="text-center">
+          <span class="badge badge-soft badge-primary mb-3">ZerrKit</span>
+          <h1 class="card-title justify-center text-2xl">Sign in</h1>
+          <p class="mt-1 text-sm text-base-content/60">
+            Authentication is enabled on this panel. Sign in to control services and plugins.
+          </p>
+        </div>
+        {{NOTICE}}
+        <form method="post" action="/auth/login" class="flex flex-col gap-4">
+          <input type="hidden" name="next" value="{{NEXT}}">
+          <label class="form-control w-full">
+            <span class="label-text">Username</span>
+            <input class="input w-full" type="text" name="username" value="{{USERNAME}}"
+                   maxlength="32" autocomplete="username" required>
+          </label>
+          <label class="form-control w-full">
+            <span class="label-text">Password</span>
+            <input class="input w-full" type="password" name="password"
+                   autocomplete="current-password" required>
+          </label>
+          <button class="btn btn-primary btn-block mt-2" type="submit">Sign in</button>
+        </form>
+        <p class="text-center text-xs text-base-content/60">
+          Sessions expire after 12 hours. Use the Log out button in the navbar to end yours.
+        </p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

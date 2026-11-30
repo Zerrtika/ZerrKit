@@ -1,6 +1,6 @@
     <div class="mb-4">
       <h2 class="text-xl font-semibold">Settings</h2>
-      <p class="text-sm text-base-content/60">Web server exposure and navigation behaviour.</p>
+      <p class="text-sm text-base-content/60">Exposure, authentication, caching and navigation behaviour.</p>
     </div>
 
     <div class="grid gap-4 lg:grid-cols-2">
@@ -27,12 +27,95 @@
             server automatically and reopens this page at the new address.
             Unavailable addresses are disabled.
           </p>
-          <p class="text-sm text-warning">
-            No authentication: binding to a non-loopback IP exposes this panel to the network.
-            There is no token or login — keep it off untrusted networks.
-          </p>
+          <p class="text-sm text-warning">{{AUTH_WARNING}}</p>
           <p class="text-xs text-base-content/60">
             The TUI menu (option 5) can set the bind IP too.
+          </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Authentication</h3>
+          <p class="text-sm text-base-content/60">
+            Disabled by default. When enabled, every page and API requires a sign-in.
+          </p>
+          <p class="text-xs">Status: <strong>{{AUTH_STATUS}}</strong></p>
+          <form method="post" action="/settings/auth" class="flex flex-col gap-2">
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Enabled</span>
+              <select class="select select-sm w-full" name="enabled">{{AUTH_OPTIONS}}</select>
+            </label>
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Username</span>
+              <input class="input input-sm w-full" type="text" name="username"
+                     value="{{AUTH_USERNAME}}" maxlength="32" required>
+            </label>
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">New password</span>
+              <input class="input input-sm w-full" type="password" name="password"
+                     minlength="8" maxlength="256">
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary w-fit">Save authentication</button>
+          </form>
+          {{DISABLE_AUTH_FORM}}
+          <p class="text-xs text-base-content/60">
+            Passwords are stored as PBKDF2 hashes. Saving credentials signs out all
+            current sessions; sessions expire after 12 hours. /health stays public.
+          </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Redis / Valkey cache</h3>
+          <p class="text-sm text-base-content/60">
+            Optional shared cache for update checks, the plugin catalog and AI models.
+            The app works unchanged with it off or unreachable (in-memory fallback).
+          </p>
+          <p class="text-xs">Backend: <strong>{{CACHE_STATUS}}</strong></p>
+          <form method="post" action="/settings/cache" class="flex flex-col gap-2">
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Enabled</span>
+              <select class="select select-sm w-full" name="enabled">{{CACHE_OPTIONS}}</select>
+            </label>
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Server URL</span>
+              <input class="input input-sm w-full" type="text" name="url"
+                     value="{{CACHE_URL}}" maxlength="200">
+            </label>
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">TTL (seconds, 10-86400)</span>
+              <input class="input input-sm w-full" type="number" name="ttl"
+                     value="{{CACHE_TTL}}" min="10" max="86400">
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary w-fit">Save cache settings</button>
+          </form>
+          <p class="text-xs text-base-content/60">
+            Use <code>redis://host:6379/0</code>, <code>rediss://…</code>,
+            <code>valkey://host:6379/0</code> or <code>valkeys://…</code>.
+            Only JSON-safe results are cached; a failed connection never blocks a page.
+          </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Storage backend</h3>
+          <p class="text-sm text-base-content/60">
+            SQLite is the default. PostgreSQL or MySQL/MariaDB are selected at startup
+            with environment variables (requires a restart to change).
+          </p>
+          <p class="text-xs">Active: <strong>{{DB_INFO}}</strong></p>
+          <p class="text-xs">Connection: <strong>{{DB_STATUS}}</strong></p>
+          <ul class="list text-xs text-base-content/60">
+            <li><code>ZKIT_DB_TYPE=sqlite|postgres|mysql</code></li>
+            <li><code>ZKIT_DB_HOST</code> <code>ZKIT_DB_PORT</code> <code>ZKIT_DB_NAME</code></li>
+            <li><code>ZKIT_DB_USER</code> <code>ZKIT_DB_PASSWORD</code></li>
+          </ul>
+          <p class="text-xs text-warning">
+            Switching backends does not migrate existing data. Export your settings and
+            plugin configuration before changing <code>ZKIT_DB_TYPE</code>.
           </p>
         </div>
       </section>

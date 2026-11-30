@@ -1,11 +1,12 @@
 # ZerrKit - Power User Toolkit
 
 A modular toolkit for power users with a growing number of extensions/plugins.
-Its local core is a Sanic web app (Python 3.10+; dependencies: Sanic and loguru)
-for checking host services and controlling the extensions that run them. It detects
-the host OS, only runs compatible extensions, and keeps settings in a local
-SQLite database. There is **no authentication** — it binds to `127.0.0.1` by
-default.
+Its local core is a Sanic web app (Python 3.10+) for checking host services and
+controlling the extensions that run them. It detects the host OS, only runs
+compatible extensions, and keeps settings in a local SQLite database by default.
+There is **no authentication until you enable it in Settings** — it binds to
+`127.0.0.1` by default. PostgreSQL/MySQL and an optional Redis/Valkey cache are
+supported through the same Settings page and environment variables.
 
 ![ZerrKit homepage with enabled plugin widgets and the sidebar](docs/images/homepage.png)
 
@@ -19,10 +20,15 @@ default.
   installed or enabled.
 - Homepage widgets with live service status and Start / Restart / Stop, details
   and on-demand service logs.
-- Plugin-contributed pages, sidebar groups and template hooks; System Monitor
+- Plugin-contributed pages with nested groups under the sidebar's Toolkits
+  dropdown (plugins can add items via the `toolkits` hook) and template hooks;
+  System Monitor
   adds `/resources`, `/processes` and the CPU/RAM navbar badge.
 - Core tooling: AI Manager, an app log viewer, settings and a maintenance page
   that checks this repository for updates.
+- Optional login/session authentication, an in-memory or Redis/Valkey cache for
+  remote lookups, and SQLite/PostgreSQL/MySQL storage (see
+  [`docs/configuration.md`](docs/configuration.md)).
 - Console menu (TUI) and tkinter desktop GUI, both with start / stop / restart,
   update, set-IP and full-app restart actions (to apply code changes); optional
   Docker setup and a small POSIX fallback.
@@ -45,8 +51,9 @@ Win11GamingPerformaneMeter) are merged into Win11GamingToolkit automatically.
 
 ## Install
 
-Pick one of the three options below. They all share the same SQLite state, bind
-to `127.0.0.1` by default and have **no authentication**.
+Pick one of the three options below. They all use SQLite state (or a configured
+PostgreSQL/MySQL database), bind to `127.0.0.1` by default and have **no
+authentication until you enable it in Settings**.
 
 ### From source
 
@@ -85,7 +92,8 @@ to `127.0.0.1` by default and have **no authentication**.
 2. The app binds `0.0.0.0` inside the container so Docker can publish the port;
    Compose maps it to the **host's loopback only** and mounts `runtime/` and
    `logs/` for persistence.
-3. There is no authentication — never expose the published port publicly.
+3. Authentication is off by default — enable it in Settings before exposing the
+   published port publicly, and keep the Compose loopback binding.
    Plugin processes started from the UI run inside the container and cannot
    control the host OS.
 
@@ -131,6 +139,9 @@ Planned directions for the toolkit (not yet available):
 - [Sanic](https://sanic.dev/) — async web framework.
 - Python standard library — SQLite, subprocess and process control.
 - [loguru](https://github.com/Delgan/loguru) — file and console logging.
+- [redis-py](https://github.com/redis/redis-py), [psycopg 3](https://www.psycopg.org/psycopg3/)
+  and [PyMySQL](https://github.com/PyMySQL/PyMySQL) — optional Redis/Valkey,
+  PostgreSQL and MySQL clients, installed from `requirements.txt`.
 - [daisyUI 5](https://daisyui.com/) — UI component styles (vendored, no CDN).
 - [Tailwind CSS](https://tailwindcss.com/) — utility classes (vendored browser build).
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — bundled UI font.

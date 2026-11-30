@@ -41,10 +41,12 @@ state. Request values must never become a command or a filesystem path.
   Known icons: `chip`, `list`; anything else falls back to the generic activity
   icon.
 - `group` is optional. Pages sharing the same `group` string are rendered as one
-  daisyUI dropdown in the sidebar (parent label = the group name); the dropdown
-  opens automatically while one of its child pages is active. Pages without a
-  group stay as flat links. Win11GamingToolkit uses group `Win11GamingToolkit`
-  for all seven of its pages, so they appear in one dropdown.
+  nested daisyUI dropdown **inside the sidebar's Toolkits menu** (parent label =
+  the group name); the dropdown opens automatically while one of its child pages
+  is active. Pages without a group stay as flat links outside Toolkits.
+  Win11GamingToolkit uses group `Win11GamingToolkit` for all seven of its pages,
+  so they appear in one nested dropdown. Plugins can also add their own items to
+  the Toolkits menu through the [`toolkits` hook](hooks.md).
 - `order` is an optional integer 0–99 controlling the position inside a grouped
   dropdown. Page keys are stored alphabetically, so without `order` the links
   would be sorted by key; Win11GamingToolkit orders Overview (0) through
@@ -89,14 +91,14 @@ called with the request's parsed query dict (`dict[str, list[str]]`).
   every enabled plugin's page module and puts the result in `/api/live` as
   `nav_alerts`, which the shared navbar renders. Win11GamingToolkit uses
   it for its "Perf meter on" warning.
-- Exceptions are logged; HTML failures return 404 and JSON failures are handled
-  by the core error path.
 - Scheduler jobs: `SCHEDULER_JOBS` is an optional dict of job types a plugin
   exports to the core scheduler (no manifest field). Each entry has `label`,
   `description`, `handler` (a function name in `pages.py`) and `default_config`.
   The handler is called with the job's validated JSON config and returns a dict
   with `ok`, `message` and optional `lines` for the run log. DDNS Toolkit exports
   `ddns_sync`; see [architecture.md](architecture.md#scheduler).
+- Exceptions are logged; HTML failures return 404 and JSON failures are handled
+  by the core error path.
 
 ### POST bridge
 
@@ -112,8 +114,6 @@ to a JSON page followed by a reload when a form must change page state.
 Templates are resolved through `plugins.page_template_path()`, which validates
 the path stays inside the plugin folder.
 
-## Lifecycle
-
 ## DDNS Toolkit
 
 **DDNS Toolkit** (`ddns_toolkit`) is a cross-platform dashboard plugin with two
@@ -125,6 +125,8 @@ IP detection and the four provider adapters. Everything runs through the core's
 POST bridge — the HTML pages use one `/api/ddns` action endpoint for endpoint
 CRUD, manual sync, settings and environment variables. See
 [plugins.md](plugins.md#ddns-toolkit-ddns_toolkit) for the provider details.
+
+## Lifecycle
 
 `plugins.plugin_pages()` flattens `pages` from **enabled** plugins only.
 Disabling a plugin removes its nav links and makes its paths return 404.

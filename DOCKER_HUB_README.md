@@ -5,10 +5,11 @@ A local web control panel for host services and marketplace plugins, built with
 services, enables and configures plugins, and ships a console TUI plus a Tkinter
 GUI in the standalone builds.
 
-> **Security:** this app has **no authentication**. On a normal host it binds to
-> `127.0.0.1` by default. Inside the container it binds to `0.0.0.0` so Docker
-> port publishing works — always publish to the host's loopback address
-> (`127.0.0.1:8765:8765`) and never expose the port on an untrusted network.
+> **Security:** authentication is **off by default** and can be enabled in
+> Settings. On a normal host the app binds to `127.0.0.1`. Inside the container
+> it binds to `0.0.0.0` so Docker port publishing works — always publish to the
+> host's loopback address (`127.0.0.1:8765:8765`), enable login before exposing
+> the port, and never expose it on an untrusted network.
 
 ## Quick start
 
@@ -74,7 +75,7 @@ working-tree changes), with OCI `org.opencontainers.image.*` metadata labels
 
 | Container path | Purpose |
 | --- | --- |
-| `/app/runtime` | SQLite database (`control_panel.db`), service state and service logs |
+| `/app/runtime` | SQLite database (`control_panel.db`) by default, service state and service logs; PostgreSQL/MySQL via `ZKIT_DB_*` |
 | `/app/logs` | Application logs |
 
 Mount both to keep state across rebuilds. Installed plugins live in the sibling
@@ -115,6 +116,7 @@ forwarded as CLI flags, for example `--verbose`.
 
 ## Licence and credits
 
-Maintained by **Zerrtika**. Runtime dependencies: Sanic and loguru. Only approved
-third-party runtime dependencies are used; the desktop builds use PyInstaller as
+Maintained by **Zerrtika**. Runtime dependencies: Sanic, loguru, redis-py,
+psycopg 3 and PyMySQL. Only approved third-party runtime dependencies are used;
+the desktop builds use PyInstaller as
 a build-only tool.

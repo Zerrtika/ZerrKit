@@ -27,6 +27,7 @@
 {{HOOK:navbar}}
           <span class="badge badge-soft badge-info">{{HOST_OS}}</span>
           <span class="badge {{BIND_CLASS}}">{{BIND_TEXT}}</span>
+          {{AUTH_CONTROLS}}
         </div>
       </nav>
 
@@ -98,6 +99,24 @@
       host.appendChild(item);
       setTimeout(function () { item.remove(); }, 6000);
     };
+
+    // Highlight the current link inside the Toolkits dropdown, including items
+    // contributed by enabled plugins through the `toolkits` hook, and open its
+    // nested submenus. Core-generated links already carry menu-active, but this
+    // also covers hook fragments the server cannot know the path of.
+    (function () {
+      const menu = document.querySelector('[data-toolkits-menu]');
+      if (!menu) return;
+      menu.querySelectorAll('a[href]').forEach(function (link) {
+        if (link.pathname !== location.pathname) return;
+        link.classList.add('menu-active');
+        let details = link.closest('details');
+        while (details && menu.contains(details)) {
+          details.open = true;
+          details = details.parentElement ? details.parentElement.closest('details') : null;
+        }
+      });
+    })();
 
     // Remember manual sidebar toggles as the new default state. On desktop the
     // lg:drawer-open class must follow the checkbox or the sidebar would stay

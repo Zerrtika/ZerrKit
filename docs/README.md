@@ -5,7 +5,8 @@ Toolkit**. These files go deeper into the local core and its extensions:
 
 | File | What it covers |
 | --- | --- |
-| [architecture.md](architecture.md) | Modules, request flow, SQLite schema, settings keys, process control, logging |
+| [architecture.md](architecture.md) | Modules, request flow, DB schema, settings keys, process control, logging |
+| [configuration.md](configuration.md) | Optional authentication, Redis/Valkey cache and PostgreSQL/MySQL backends |
 | [plugins.md](plugins.md) | Manifest fields, install/lifecycle, launchers, requirements, marketplace plugins |
 | [pages.md](pages.md) | Plugin-contributed web pages and JSON endpoints (`pages.py`) |
 | [hooks.md](hooks.md) | `{{HOOK:name}}` insertion points, registration, handlers, add/remove/update checklist |
@@ -23,5 +24,6 @@ Conventions used here:
 - Paths are relative to the repository root unless stated otherwise.
 - `key` always means a plugin key from `plugins/<key>/` and the `plugins` DB row.
 - Code references use backticks (e.g. `plugins.plugin_hooks()`).
-- Runtime dependencies are Sanic (web framework) and loguru (logging);
-  documentation examples should otherwise stay standard-library only.
+- Runtime dependencies are Sanic (web framework), loguru (logging), redis-py
+  (Redis/Valkey cache), psycopg 3 and PyMySQL (optional DB backends). Core
+  modules otherwise stay standard-library only.

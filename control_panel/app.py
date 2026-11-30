@@ -1,9 +1,10 @@
 """Sanic web UI for ZerrKit - Power User Toolkit: control host-machine services and plugins.
 
-No authentication. Binds to 127.0.0.1 by default. Configuration lives in SQLite
-(see db.py); process control lives in services.py; logging uses loguru. Route
-work is synchronous (DB/process calls), so handlers run it in worker threads to
-keep Sanic's event loop responsive.
+Binds to 127.0.0.1 by default and has no authentication until it is enabled in
+Settings (see auth.py). Storage defaults to SQLite and may use PostgreSQL or
+MySQL via ZKIT_DB_* env vars (see db.py); process control lives in services.py.
+Route work is synchronous (DB/process calls), so handlers run in worker threads
+to keep Sanic's event loop responsive.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from sanic import Sanic
 from sanic.exceptions import PayloadTooLarge
@@ -33,15 +34,18 @@ from sanic.response import HTTPResponse, redirect as redirect_response
 
 try:
     import ai
+    import auth
+    import cache
+    import db
     import host
     import logging_setup
     import marketplace
     import paths
+    import scheduler
     import settings
     import version
     from loguru import logger
     from marketplace import MarketplaceError
-    import scheduler
     from plugins import PluginError
     from services import (
         clear_log,
@@ -56,7 +60,8 @@ try:
     import plugins
 except ImportError:  # when imported as a package (python -m control_panel.app)
     from . import (
-        ai, host, logging_setup, marketplace, paths, scheduler, settings, version,
+        ai, auth, cache, db, host, logging_setup, marketplace, paths,
+        scheduler, settings, version,
     )
     from loguru import logger
     from .marketplace import MarketplaceError
@@ -121,9 +126,10 @@ def _html_page(page: str) -> HTTPResponse:
     return _response(page.encode("utf-8"), "text/html; charset=utf-8")
 
 
-def _json(payload: dict) -> HTTPResponse:
+def _json(payload: dict, status: int = 200) -> HTTPResponse:
     return _response(
-        json.dumps(payload, indent=2).encode("utf-8"), "application/json; charset=utf-8"
+        json.dumps(payload, indent=2).encode("utf-8"), "application/json; charset=utf-8",
+        status=status,
     )
 
 
@@ -316,16 +322,16 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
         '<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"></path>'
         '<path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8L16.5 17.5l1.8-.7z"></path>'
     )
+    clock = (
+        '<circle cx="12" cy="12" r="9"></circle>'
+        '<path d="M12 7v5l3 2"></path>'
+    )
     plugin_icons = {"chip": chip, "list": listing}
 
     # Plugin page names are namespaced so they can never collide with core
     # nav names (e.g. a plugin page called "services" vs the old Home item).
     def page_marker(page: dict) -> str:
         return f"plugin:{page['key']}:{page['name']}"
-    clock = (
-        '<circle cx="12" cy="12" r="9"></circle>'
-        '<path d="M12 7v5l3 2"></path>'
-    )
 
     def page_item(page: dict) -> str:
         return item(
@@ -352,8 +358,33 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
           </details>
         </li>'''
 
-    # Pages that declare a `group` render as one sidebar dropdown; ungrouped
-    # pages keep their old flat placement.
+    def dropdown(
+        label: str, paths: str, children: str, *, opened: bool = False,
+        data_attr: str = "",
+    ) -> str:
+        title = html.escape(label, quote=True)
+        return f'''        <li>
+          <details{" open" if opened else ""}{data_attr}>
+            <summary title="{title}">{icon(paths)}
+              <span class="is-drawer-close:hidden">{html.escape(label)}</span>
+            </summary>
+            <ul>{children}</ul>
+          </details>
+        </li>'''
+
+    plugins_menu = dropdown(
+        "Plugins", grid,
+        "\n".join((
+            item("/plugins", "Installed", "plugins", grid),
+            item("/plugins/marketplace", "Marketplace", "marketplace", listing),
+            item("/plugins/install", "Install from archive", "install", document),
+        )),
+        opened=active in {"plugins", "install", "marketplace"},
+    )
+
+    # Plugin pages that declare a `group` become nested dropdowns inside
+    # Toolkits. Ungrouped pages keep their old flat placement. Enabled plugins
+    # may also contribute extra items through the `toolkits` hook.
     grouped: dict[str, list[dict]] = {}
     flat_items: list[str] = []
     for page in plugin_pages:
@@ -364,21 +395,39 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
             grouped.setdefault(group, []).append(page)
         else:
             flat_items.append(page_item(page))
-    plugin_items = "\n".join(
-        [group_item(group, pages) for group, pages in grouped.items()] + flat_items
+    toolkit_children = "\n".join(
+        [group_item(group, pages) for group, pages in grouped.items()]
+        + ["          {{HOOK:toolkits}}"]
     )
+    toolkits_menu = dropdown(
+        "Toolkits", chip, toolkit_children,
+        opened=any(
+            page_marker(page) == active
+            for pages in grouped.values() for page in pages
+        ),
+        data_attr=' data-toolkits-menu',
+    )
+
+    maintenance_menu = dropdown(
+        "Maintenance", wrench,
+        "\n".join((
+            item("/settings", "Settings", "settings", sliders),
+            item("/maintenance", "Update", "maintenance", wrench),
+            item("/applog", "App Logs", "applog", document),
+        )),
+        opened=active in {"settings", "maintenance", "applog"},
+    )
+
     return f"""    <div class="flex min-h-full flex-col items-start bg-base-200 is-drawer-close:w-14 is-drawer-open:w-64">
       <ul class="menu w-full grow">
         <li class="menu-title"><span class="is-drawer-close:hidden">Navigation</span></li>
 {item("/", "Home", "home", home)}
-{item("/plugins", "Plugins", "plugins", grid)}
-{item("/plugins/marketplace", "Marketplace", "marketplace", listing)}
+{plugins_menu}
 {item("/ai", "AI Manager", "ai", sparkles)}
 {item("/scheduler", "Scheduler", "scheduler", clock)}
-{plugin_items}
-{item("/applog", "App log", "applog", document)}
-{item("/settings", "Settings", "settings", sliders)}
-{item("/maintenance", "Maintenance", "maintenance", wrench)}
+{toolkits_menu}
+{chr(10).join(flat_items)}
+{maintenance_menu}
         <li class="menu-title mt-4"><span class="is-drawer-close:hidden">Links</span></li>
 {item("/api/status", "JSON status", "status", code)}
 {item("/health", "Health", "health", activity)}
@@ -431,11 +480,22 @@ def _render_page(
     page_links = plugins.plugin_pages()
     bind = settings.bind_host()
     loopback = settings.is_loopback(bind)
-    access_note = (
-        "Local-only control surface for plugins on this machine. No login, no remote access."
-        if loopback else
-        f"Bound to {html.escape(bind)}. There is no authentication — keep this off untrusted networks."
-    )
+    if auth.enabled():
+        access_note = "Authentication is enabled; sign in to control services and plugins."
+    elif loopback:
+        access_note = "Local-only control surface for plugins on this machine. No login, no remote access."
+    else:
+        access_note = (
+            f"Bound to {html.escape(bind)}. There is no authentication — "
+            "keep this off untrusted networks."
+        )
+    auth_controls = ""
+    if auth.enabled():
+        auth_controls = (
+            f'<span class="badge badge-soft badge-info">{html.escape(auth.username())}</span>'
+            '<form method="post" action="/auth/logout" class="inline">'
+            '<button class="btn btn-ghost btn-xs" type="submit">Log out</button></form>'
+        )
     # The navbar badge needs a small usage sample on every page; page-specific
     # sections are added only by the pages that render them. One shared poll
     # serves all of them instead of one request per widget.
@@ -458,6 +518,7 @@ def _render_page(
         "{{BIND_CLASS}}": "badge-soft badge-success" if loopback else "badge-soft badge-warning",
         "{{BIND_TEXT}}": "Local only" if loopback else "Exposed: " + html.escape(bind),
         "{{ACCESS_NOTE}}": access_note,
+        "{{AUTH_CONTROLS}}": auth_controls,
     }
     for token, value in values.items():
         shell = shell.replace(token, value)
@@ -896,67 +957,6 @@ def _render_ai_models(
     return status, table
 
 
-INSTALL_HELP = """    <details class="collapse collapse-arrow bg-base-100" open>
-      <summary class="collapse-title font-medium">How to write a plugin</summary>
-      <div class="collapse-content space-y-3 text-sm">
-        <p>This host is <strong>{{HOST_OS}}</strong>. Make a <code>.zip</code> containing
-        <code>plugin.json</code> at its root and any files your launcher needs.
-        Install it here, enable it, then start it from the homepage. Status is derived from the listening port.</p>
-        <pre class="overflow-auto rounded-box bg-base-200 p-3 font-mono text-xs">plugin.zip
-├── plugin.json
-├── main.py          (any files your launcher uses)
-└── ...</pre>
-        <pre class="overflow-auto rounded-box bg-base-200 p-3 font-mono text-xs">{
-  "key": "my_plugin",
-  "name": "My plugin",
-  "description": "What it does.",
-  "version": "1.0.0",
-  "author": "Your name",
-  "platforms": {
-    "windows": {
-      "launcher": "python main.py",
-      "requirements": ["python"]
-    },
-    "linux": {
-      "launcher": "python3 main.py",
-      "requirements": ["python3"]
-    },
-    "macos": {
-      "launcher": "python3 main.py",
-      "requirements": ["python3"]
-    }
-  },
-  "requirements": [],
-  "type": "service",
-  "host": "127.0.0.1",
-  "port": 49999,
-  "start_timeout": 12,
-  "config": {},
-  "show_json_config": true
-}</pre>
-        <p><code>platforms</code> maps each supported OS to a <code>launcher</code>. A launcher is either a
-        path relative to the plugin folder (e.g. <code>run.bat</code> or <code>run.sh</code>) or a plain
-        command line such as <code>python3 main.py</code> — no batch or shell script is required.
-        The panel splits it into arguments and starts it without a shell; HTTP input never becomes a command.</p>
-        <p><code>requirements</code> lists executables that must be on the host PATH. They can be declared
-        globally or per platform. The Plugins page marks each one as found or missing, and a service
-        with missing requirements cannot be enabled or started.</p>
-        <p><code>show_json_config</code> (default <code>true</code>) controls whether the Configure
-        page shows the advanced raw JSON config textarea. Set it to <code>false</code> when all
-        settings already have their own fields; the config is still stored and editable by the plugin.</p>
-        <p><a class="link" href="/plugins/sample.zip">Download a working sample archive</a> — it launches
-        <code>http.server</code> directly, with no script files.</p>
-      </div>
-    </details>"""
-
-
-def _render_update_card(check: dict[str, Any]) -> str:
-    """Maintenance card with local/remote versions and update actions."""
-    current = html.escape(str(check.get("current") or "unknown"))
-    latest = html.escape(str(check.get("latest") or "unknown"))
-    if not check.get("ok"):
-        alert = (
-            '<div role="alert" class="alert alert-warning">'
 # --- Scheduler -------------------------------------------------------------------
 
 def _job_id(value: str) -> int | None:
@@ -1124,6 +1124,67 @@ def _job_log_payload(job_id: int, lines: int) -> dict[str, Any]:
     return {"ok": True, "job_id": job_id, "name": job["name"], "runs": runs}
 
 
+INSTALL_HELP = """    <details class="collapse collapse-arrow bg-base-100" open>
+      <summary class="collapse-title font-medium">How to write a plugin</summary>
+      <div class="collapse-content space-y-3 text-sm">
+        <p>This host is <strong>{{HOST_OS}}</strong>. Make a <code>.zip</code> containing
+        <code>plugin.json</code> at its root and any files your launcher needs.
+        Install it here, enable it, then start it from the homepage. Status is derived from the listening port.</p>
+        <pre class="overflow-auto rounded-box bg-base-200 p-3 font-mono text-xs">plugin.zip
+├── plugin.json
+├── main.py          (any files your launcher uses)
+└── ...</pre>
+        <pre class="overflow-auto rounded-box bg-base-200 p-3 font-mono text-xs">{
+  "key": "my_plugin",
+  "name": "My plugin",
+  "description": "What it does.",
+  "version": "1.0.0",
+  "author": "Your name",
+  "platforms": {
+    "windows": {
+      "launcher": "python main.py",
+      "requirements": ["python"]
+    },
+    "linux": {
+      "launcher": "python3 main.py",
+      "requirements": ["python3"]
+    },
+    "macos": {
+      "launcher": "python3 main.py",
+      "requirements": ["python3"]
+    }
+  },
+  "requirements": [],
+  "type": "service",
+  "host": "127.0.0.1",
+  "port": 49999,
+  "start_timeout": 12,
+  "config": {},
+  "show_json_config": true
+}</pre>
+        <p><code>platforms</code> maps each supported OS to a <code>launcher</code>. A launcher is either a
+        path relative to the plugin folder (e.g. <code>run.bat</code> or <code>run.sh</code>) or a plain
+        command line such as <code>python3 main.py</code> — no batch or shell script is required.
+        The panel splits it into arguments and starts it without a shell; HTTP input never becomes a command.</p>
+        <p><code>requirements</code> lists executables that must be on the host PATH. They can be declared
+        globally or per platform. The Plugins page marks each one as found or missing, and a service
+        with missing requirements cannot be enabled or started.</p>
+        <p><code>show_json_config</code> (default <code>true</code>) controls whether the Configure
+        page shows the advanced raw JSON config textarea. Set it to <code>false</code> when all
+        settings already have their own fields; the config is still stored and editable by the plugin.</p>
+        <p><a class="link" href="/plugins/sample.zip">Download a working sample archive</a> — it launches
+        <code>http.server</code> directly, with no script files.</p>
+      </div>
+    </details>"""
+
+
+def _render_update_card(check: dict[str, Any]) -> str:
+    """Maintenance card with local/remote versions and update actions."""
+    current = html.escape(str(check.get("current") or "unknown"))
+    latest = html.escape(str(check.get("latest") or "unknown"))
+    if not check.get("ok"):
+        alert = (
+            '<div role="alert" class="alert alert-warning">'
             + html.escape(str(check.get("error") or "Update check failed."))
             + "</div>"
         )
@@ -1238,6 +1299,28 @@ def _render_marketplace_items(items: list[dict[str, Any]]) -> str:
 @app.middleware("request")
 async def _log_request(request):
     logger.info("HTTP {} {}", request.method, request.path)
+
+
+@app.middleware("request")
+async def _auth_guard(request):
+    """Guard every route when optional authentication is enabled."""
+    if not await _work(auth.enabled):
+        return None
+    path = request.path
+    if path in {"/health", "/auth/login", "/auth/logout"} or path.startswith("/static/"):
+        return None
+    token = request.cookies.get(auth.SESSION_COOKIE, "")
+    user = await _work(auth.read_session, token)
+    if user:
+        request.ctx.auth_user = user
+        return None
+    accepts_json = "application/json" in request.headers.get("accept", "").lower()
+    if path.startswith("/api/") or accepts_json:
+        return _json({"error": "Authentication required."}, status=401)
+    target = request.path
+    if request.query_string:
+        target += "?" + request.query_string
+    return _redirect("/auth/login?next=" + quote(target, safe=""))
 
 
 @app.exception(PayloadTooLarge)
@@ -1501,7 +1584,74 @@ def _save_bind_host(
     return response
 
 
+def _safe_next(value: str) -> str:
+    """Local redirect target after login; never an open redirect."""
+    target = str(value or "")
+    if not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return "/"
+    if any(char in target for char in ("\r", "\n")):
+        return "/"
+    return target
+
+
+def _render_login(query: dict[str, list[str]], next_url: str) -> str:
+    template = _cached_text(str((TEMPLATES / "login.html").resolve()))
+    return (
+        template
+        .replace("{{NOTICE}}", _notice(query))
+        .replace("{{NEXT}}", html.escape(next_url, quote=True))
+        .replace("{{USERNAME}}", html.escape(auth.username(), quote=True))
+    )
+
+
+def _save_auth(form: dict[str, list[str]]) -> HTTPResponse:
+    raw = _field(form, "enabled").strip().lower()
+    enabled = raw in {"1", "true", "yes", "on"}
+    if not enabled:
+        auth.disable()
+        logger.warning("Authentication disabled")
+        return _flash(True, "Authentication disabled.", "/settings")
+    user = _field(form, "username")
+    try:
+        auth.set_credentials(user, _field(form, "password"), enable=True)
+    except ValueError as exc:
+        return _flash(False, str(exc), "/settings")
+    # Never log the password — only which account was configured.
+    logger.warning("Authentication enabled for {}", user)
+    return _flash(True, f"Authentication enabled for {user}.", "/settings")
+
+
+def _save_cache(form: dict[str, list[str]]) -> HTTPResponse:
+    raw = _field(form, "enabled").strip().lower()
+    enabled = raw in {"1", "true", "yes", "on"}
+    try:
+        ttl = int(_field(form, "ttl") or cache.DEFAULT_TTL)
+        state = cache.save_settings(enabled, _field(form, "url"), ttl)
+    except (ValueError, TypeError) as exc:
+        logger.warning("Cache settings rejected: {}", exc)
+        return _flash(False, str(exc), "/settings")
+    if not enabled:
+        message = "Cache saved; using in-memory cache."
+    elif state["reachable"]:
+        message = f"Cache saved; connected to {state['backend']}."
+    else:
+        message = "Cache saved; Redis/Valkey unavailable, using in-memory cache."
+    return _flash(True, message, "/settings")
+
+
 # --- GET routes ---------------------------------------------------------------
+
+@app.get("/auth/login")
+async def login_page(request):
+    if not await _work(auth.enabled):
+        return _redirect("/")
+    query = _query(request)
+    next_url = _safe_next(_field(query, "next", "/"))
+    token = request.cookies.get(auth.SESSION_COOKIE, "")
+    if await _work(auth.read_session, token):
+        return _redirect(next_url)
+    return _html_page(await _work(_render_login, query, next_url))
+
 
 @app.get("/")
 async def homepage(request):
@@ -1595,6 +1745,7 @@ async def app_log_page(request):
     def build() -> str:
         text, total, truncated = logging_setup.read_app_log_tail(200)
         current = logging_setup.current_log_file()
+        count, size = logging_setup.old_log_stats()
         return _render_page(
             TEMPLATES / "applog.html",
             {
@@ -1602,6 +1753,9 @@ async def app_log_page(request):
                 "{{LOG_NAME}}": html.escape(current.name if current else "not started"),
                 "{{TOTAL}}": str(total),
                 "{{MORE_HIDDEN}}": "" if truncated else " hidden",
+                "{{CURRENT_LOG}}": html.escape(current.name if current else "not started"),
+                "{{OLD_COUNT}}": str(count),
+                "{{OLD_SIZE}}": _human_size(size),
             },
             active="applog", query=query, live_sections="log",
         )
@@ -1624,6 +1778,35 @@ async def settings_page(request):
     query = _query(request)
 
     def build() -> str:
+        auth_state = auth.status()
+        cache_state = cache.status()
+        db_info = db.backend_info()
+        db_ok, db_detail = db.check_connection()
+        enabled_options = (
+            '<option value="1" selected>Enabled</option><option value="0">Disabled</option>'
+            if auth_state["enabled"] else
+            '<option value="1">Enabled</option><option value="0" selected>Disabled</option>'
+        )
+        cache_options = (
+            '<option value="1" selected>Enabled</option><option value="0">Disabled</option>'
+            if cache_state["enabled"] else
+            '<option value="1">Enabled</option><option value="0" selected>Disabled</option>'
+        )
+        disable_form = (
+            '<form method="post" action="/settings/auth/disable">'
+            '<button type="submit" class="btn btn-sm btn-outline btn-error w-fit">'
+            'Disable authentication</button></form>'
+            if auth_state["enabled"] else ""
+        )
+        auth_warning = (
+            "Authentication is enabled — this panel is protected by a login."
+            if auth_state["enabled"] else
+            "No authentication: binding to a non-loopback IP exposes this panel to the network. "
+            "Enable authentication below before exposing it."
+        )
+        cache_backend = html.escape(str(cache_state["backend"]))
+        if not cache_state["reachable"]:
+            cache_backend += " (in-memory fallback)"
         return _render_page(
             TEMPLATES / "settings.html",
             {
@@ -1635,6 +1818,21 @@ async def settings_page(request):
                 ),
                 "{{LAN_ATTRS}}": _bind_suggestion_attrs(settings.lan_ip()),
                 "{{TAILSCALE_ATTRS}}": _bind_suggestion_attrs(settings.tailscale_ip()),
+                "{{AUTH_STATUS}}": "Enabled" if auth_state["enabled"] else "Disabled",
+                "{{AUTH_OPTIONS}}": enabled_options,
+                "{{AUTH_USERNAME}}": html.escape(str(auth_state["username"]), quote=True),
+                "{{DISABLE_AUTH_FORM}}": disable_form,
+                "{{AUTH_WARNING}}": html.escape(auth_warning),
+                "{{CACHE_STATUS}}": cache_backend,
+                "{{CACHE_OPTIONS}}": cache_options,
+                "{{CACHE_URL}}": html.escape(str(cache_state["url"]), quote=True),
+                "{{CACHE_TTL}}": str(cache_state["ttl"]),
+                "{{DB_INFO}}": html.escape(
+                    f"{db_info['label']} - {db_info['detail']}"
+                ),
+                "{{DB_STATUS}}": html.escape(
+                    "Connected." if db_ok else f"Unavailable: {db_detail}"
+                ),
             },
             active="settings", query=query,
         )
@@ -1647,17 +1845,12 @@ async def maintenance_page(request):
     query = _query(request)
 
     def build() -> str:
-        count, size = logging_setup.old_log_stats()
-        current = logging_setup.current_log_file()
         return _render_page(
             TEMPLATES / "maintenance.html",
             {
                 "{{UPDATE_CARD}}": _render_update_card(
                     version.check(force="refresh" in query)
                 ),
-                "{{CURRENT_LOG}}": html.escape(current.name if current else "not started"),
-                "{{OLD_COUNT}}": str(count),
-                "{{OLD_SIZE}}": _human_size(size),
             },
             active="maintenance", query=query,
         )
@@ -1784,6 +1977,55 @@ async def configure_page(request, key):
     return _html_page(await _work(build))
 
 
+@app.get("/scheduler")
+async def scheduler_page(request):
+    query = _query(request)
+    return _html_page(await _work(lambda: _render_page(
+        TEMPLATES / "scheduler.html", _render_jobs(query),
+        active="scheduler", query=query,
+    )))
+
+
+@app.get("/scheduler/new")
+async def scheduler_new_page(request):
+    query = _query(request)
+
+    def build() -> str:
+        values = _render_jobs(query)
+        values["{{FORM}}"] = _render_job_form(None)
+        return _render_page(
+            TEMPLATES / "scheduler.html", values,
+            active="scheduler", query=query,
+        )
+
+    return _html_page(await _work(build))
+
+
+@app.get("/scheduler/<job_id>/edit")
+async def scheduler_edit_page(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None or db.get_scheduled_job(parsed) is None:
+        return _not_found()
+    query = _query(request)
+    return _html_page(await _work(lambda: _render_page(
+        TEMPLATES / "scheduler.html", _render_jobs(query, parsed),
+        active="scheduler", query=query,
+    )))
+
+
+@app.get("/api/scheduler/runs/<job_id>")
+async def scheduler_runs(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None:
+        return _not_found()
+    raw = _query(request).get("lines", ["50"])[0]
+    try:
+        lines = min(max(int(raw), 1), 200)
+    except ValueError:
+        lines = 50
+    return _json(await _work(_job_log_payload, parsed, lines))
+
+
 # --- POST routes --------------------------------------------------------------
 
 @app.post("/ai/keys")
@@ -1836,6 +2078,67 @@ async def update_via_git(request):
     ok, message = await _work(version.update_via_git)
     logger.info("Update via git: ok={} | {}", ok, message)
     return _flash(ok, message[:300], "/maintenance")
+
+
+@app.post("/auth/login")
+async def login_submit(request):
+    if not await _work(auth.enabled):
+        return _redirect("/")
+    form = _form(request)
+    next_url = _safe_next(_field(form, "next", "/"))
+    ip = request.ip or request.remote_addr or "unknown"
+    if await _work(auth.too_many_attempts, ip):
+        logger.warning("Login throttled for {}", ip)
+        return _flash(
+            False, "Too many attempts; try again shortly.",
+            "/auth/login?next=" + quote(next_url, safe=""),
+        )
+    ok = await _work(
+        auth.authenticate, _field(form, "username"), _field(form, "password")
+    )
+    if not ok:
+        await _work(auth.record_failure, ip)
+        logger.warning("Failed login from {}", ip)
+        return _flash(
+            False, "Invalid username or password.",
+            "/auth/login?next=" + quote(next_url, safe=""),
+        )
+    await _work(auth.clear_attempts, ip)
+    logger.info("Successful sign-in from {}", ip)
+    response = _redirect(next_url)
+    token = await _work(auth.issue_session, auth.username())
+    # Sanic defaults secure=True; a Secure cookie would be dropped on the plain
+    # HTTP loopback this panel uses by default.
+    response.add_cookie(
+        auth.SESSION_COOKIE, token, max_age=auth.SESSION_SECONDS,
+        httponly=True, samesite="Lax", path="/",
+        secure=request.scheme == "https",
+    )
+    return response
+
+
+@app.post("/auth/logout")
+async def logout(request):
+    response = _redirect("/auth/login")
+    response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    return response
+
+
+@app.post("/settings/auth")
+async def save_auth(request):
+    return await _work(_save_auth, _form(request))
+
+
+@app.post("/settings/auth/disable")
+async def disable_auth(request):
+    auth.disable()
+    logger.warning("Authentication disabled")
+    return _flash(True, "Authentication disabled.", "/settings")
+
+
+@app.post("/settings/cache")
+async def save_cache(request):
+    return await _work(_save_cache, _form(request))
 
 
 @app.post("/settings/bind-host")
@@ -1952,6 +2255,80 @@ async def clear_service_log(request, key):
     return _flash(ok, message, "/")
 
 
+def _save_job(form: dict[str, list[str]], query: dict[str, list[str]], job_id: int | None) -> HTTPResponse:
+    try:
+        values = scheduler.validate_job(
+            _field(form, "name"), _field(form, "job_type"),
+            _field(form, "interval"), _field(form, "config", "{}"),
+        )
+        values["enabled"] = _field(form, "enabled") in {"1", "true", "yes", "on"}
+        if job_id is None:
+            scheduler.create_job(values)
+            message = f"Created job '{values['name']}'."
+        else:
+            scheduler.update_job(job_id, values)
+            message = f"Saved job '{values['name']}'."
+    except ValueError as exc:
+        logger.warning("Scheduler form rejected: {}", exc)
+        return _html_page(_render_page(
+            TEMPLATES / "scheduler.html", _render_jobs(query, job_id, str(exc)),
+            active="scheduler", query=query,
+        ))
+    return _flash(True, message, "/scheduler")
+
+
+@app.post("/scheduler")
+async def create_scheduler_job(request):
+    form = _form(request)
+    return await _work(_save_job, form, _query(request), None)
+
+
+@app.post("/scheduler/<job_id>/edit")
+async def edit_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None or db.get_scheduled_job(parsed) is None:
+        return _not_found()
+    form = _form(request)
+    return await _work(_save_job, form, _query(request), parsed)
+
+
+@app.post("/scheduler/<job_id>/delete")
+async def delete_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None or db.get_scheduled_job(parsed) is None:
+        return _not_found()
+    await _work(db.delete_scheduled_job, parsed)
+    logger.info("Deleted scheduled job {}", parsed)
+    return _flash(True, "Deleted the scheduled job.", "/scheduler")
+
+
+@app.post("/scheduler/<job_id>/toggle")
+async def toggle_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None:
+        return _not_found()
+    job = await _work(db.get_scheduled_job, parsed)
+    if job is None:
+        return _not_found()
+    enabled = not bool(job["enabled"])
+    await _work(scheduler.set_enabled, parsed, enabled)
+    return _flash(True, f"Job {'enabled' if enabled else 'disabled'}.", "/scheduler")
+
+
+@app.post("/scheduler/<job_id>/run")
+async def run_scheduler_job(request, job_id):
+    parsed = _job_id(job_id)
+    if parsed is None:
+        return _not_found()
+    try:
+        queued = await _work(scheduler.run_now, parsed)
+    except ValueError:
+        return _not_found()
+    if not queued:
+        return _flash(False, "That job is already running.", "/scheduler")
+    return _flash(True, "Job queued; check Run log for the result.", "/scheduler")
+
+
 # Catch-all MUST stay last: core routes always win over plugin page paths.
 @app.get("/<catchall:path>")
 async def plugin_page(request, catchall):
@@ -1977,55 +2354,6 @@ def _plugin_post_response(
         handler = getattr(module, str(page["handler"]), None)
         if not callable(handler):
             return _not_found()
-@app.get("/scheduler")
-async def scheduler_page(request):
-    query = _query(request)
-    return _html_page(await _work(lambda: _render_page(
-        TEMPLATES / "scheduler.html", _render_jobs(query),
-        active="scheduler", query=query,
-    )))
-
-
-@app.get("/scheduler/new")
-async def scheduler_new_page(request):
-    query = _query(request)
-
-    def build() -> str:
-        values = _render_jobs(query)
-        values["{{FORM}}"] = _render_job_form(None)
-        return _render_page(
-            TEMPLATES / "scheduler.html", values,
-            active="scheduler", query=query,
-        )
-
-    return _html_page(await _work(build))
-
-
-@app.get("/scheduler/<job_id>/edit")
-async def scheduler_edit_page(request, job_id):
-    parsed = _job_id(job_id)
-    if parsed is None or db.get_scheduled_job(parsed) is None:
-        return _not_found()
-    query = _query(request)
-    return _html_page(await _work(lambda: _render_page(
-        TEMPLATES / "scheduler.html", _render_jobs(query, parsed),
-        active="scheduler", query=query,
-    )))
-
-
-@app.get("/api/scheduler/runs/<job_id>")
-async def scheduler_runs(request, job_id):
-    parsed = _job_id(job_id)
-    if parsed is None:
-        return _not_found()
-    raw = _query(request).get("lines", ["50"])[0]
-    try:
-        lines = min(max(int(raw), 1), 200)
-    except ValueError:
-        lines = 50
-    return _json(await _work(_job_log_payload, parsed, lines))
-
-
         payload = {key: list(values) for key, values in query.items()}
         for key, values in form.items():
             payload[key] = payload.get(key, []) + list(values)
@@ -2084,6 +2412,11 @@ class SanicServer:
     def start(self) -> None:
         if self.thread is not None:
             raise RuntimeError("Server is already running.")
+        # Storage and cache settings must exist before any route (or plugin)
+        # reads them, in server-only, TUI and GUI launches alike.
+        db.init_db()
+        cache.configure()
+        auth.log_disabled_warning()
         self._ready.clear()
         self._error = None
         self.loop = asyncio.new_event_loop()
@@ -2123,9 +2456,13 @@ class SanicServer:
             app.ctx.bound_host = self.host
             app.ctx.bound_port = self.port
             self.server = server
+            # Jobs run only while the web server is up (TUI, GUI and server-only
+            # launches all use this class); one shared thread per process.
+            scheduler.start()
         except Exception as exc:
             self._error = exc
             self._ready.set()
+            scheduler.stop()
             return
         self._ready.set()
         try:
@@ -2135,6 +2472,7 @@ class SanicServer:
         except Exception:
             logger.exception("Sanic server stopped unexpectedly")
         finally:
+            scheduler.stop()
             self.server = None
             try:
                 await server.after_stop()
@@ -2255,80 +2593,6 @@ def main(argv: list[str] | None = None) -> int:
 
     def request_restart(new_host: str) -> None:
         """Called from the restart thread when the bind IP changes in the UI."""
-def _save_job(form: dict[str, list[str]], query: dict[str, list[str]], job_id: int | None) -> HTTPResponse:
-    try:
-        values = scheduler.validate_job(
-            _field(form, "name"), _field(form, "job_type"),
-            _field(form, "interval"), _field(form, "config", "{}"),
-        )
-        values["enabled"] = _field(form, "enabled") in {"1", "true", "yes", "on"}
-        if job_id is None:
-            scheduler.create_job(values)
-            message = f"Created job '{values['name']}'."
-        else:
-            scheduler.update_job(job_id, values)
-            message = f"Saved job '{values['name']}'."
-    except ValueError as exc:
-        logger.warning("Scheduler form rejected: {}", exc)
-        return _html_page(_render_page(
-            TEMPLATES / "scheduler.html", _render_jobs(query, job_id, str(exc)),
-            active="scheduler", query=query,
-        ))
-    return _flash(True, message, "/scheduler")
-
-
-@app.post("/scheduler")
-async def create_scheduler_job(request):
-    form = _form(request)
-    return await _work(_save_job, form, _query(request), None)
-
-
-@app.post("/scheduler/<job_id>/edit")
-async def edit_scheduler_job(request, job_id):
-    parsed = _job_id(job_id)
-    if parsed is None or db.get_scheduled_job(parsed) is None:
-        return _not_found()
-    form = _form(request)
-    return await _work(_save_job, form, _query(request), parsed)
-
-
-@app.post("/scheduler/<job_id>/delete")
-async def delete_scheduler_job(request, job_id):
-    parsed = _job_id(job_id)
-    if parsed is None or db.get_scheduled_job(parsed) is None:
-        return _not_found()
-    await _work(db.delete_scheduled_job, parsed)
-    logger.info("Deleted scheduled job {}", parsed)
-    return _flash(True, "Deleted the scheduled job.", "/scheduler")
-
-
-@app.post("/scheduler/<job_id>/toggle")
-async def toggle_scheduler_job(request, job_id):
-    parsed = _job_id(job_id)
-    if parsed is None:
-        return _not_found()
-    job = await _work(db.get_scheduled_job, parsed)
-    if job is None:
-        return _not_found()
-    enabled = not bool(job["enabled"])
-    await _work(scheduler.set_enabled, parsed, enabled)
-    return _flash(True, f"Job {'enabled' if enabled else 'disabled'}.", "/scheduler")
-
-
-@app.post("/scheduler/<job_id>/run")
-async def run_scheduler_job(request, job_id):
-    parsed = _job_id(job_id)
-    if parsed is None:
-        return _not_found()
-    try:
-        queued = await _work(scheduler.run_now, parsed)
-    except ValueError:
-        return _not_found()
-    if not queued:
-        return _flash(False, "That job is already running.", "/scheduler")
-    return _flash(True, "Job queued; check Run log for the result.", "/scheduler")
-
-
         nonlocal next_host
         next_host = new_host
         if runner is not None:
@@ -2357,12 +2621,15 @@ async def run_scheduler_job(request, job_id):
                 first_start = False
             else:
                 print(f"Server restarted on http://{bind}:{args.port}", flush=True)
-            if settings.is_loopback(bind):
+            if auth.enabled():
+                print("Authentication enabled — sign in at /auth/login.", flush=True)
+            elif settings.is_loopback(bind):
                 print("No authentication — keep this bound to localhost.", flush=True)
             else:
                 logger.warning("Binding to {} without authentication", bind)
                 print(
-                    f"WARNING: no authentication and bound to {bind} — keep it off untrusted networks.",
+                    f"WARNING: no authentication and bound to {bind} — enable authentication "
+                    "in Settings before exposing this panel.",
                     flush=True,
                 )
             logger.info(
@@ -2388,8 +2655,3 @@ async def run_scheduler_job(request, job_id):
 
 if __name__ == "__main__":
     raise SystemExit(main())
-            # Jobs run only while the web server is up (TUI, GUI and server-only
-            # launches all use this class); one shared thread per process.
-            scheduler.start()
-            scheduler.stop()
-            scheduler.stop()

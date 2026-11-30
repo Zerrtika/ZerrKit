@@ -54,6 +54,11 @@ endlocal & exit /b 0
     --add-data "version.json;." ^
     --hidden-import sanic ^
     --hidden-import loguru ^
+    --hidden-import redis ^
+    --hidden-import psycopg ^
+    --hidden-import psycopg.rows ^
+    --hidden-import pymysql ^
+    --collect-all psycopg_binary ^
     --collect-data tracerite ^
     %2
 exit /b %ERRORLEVEL%

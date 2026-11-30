@@ -5,7 +5,10 @@ no-store` and `X-Content-Type-Options: nosniff`. Keys in paths are resolved
 through DB-backed registries; request data never becomes a command or filesystem
 path. Plugin-contributed paths exist only while the owning plugin is enabled
 (see [pages.md](pages.md)). A final catch-all POST route dispatches form bodies
-to enabled plugin JSON pages; every other POST route above wins over it.
+to enabled plugin JSON pages; every other POST route above wins over it. When
+optional authentication is enabled, `_auth_guard` runs before every route:
+pages redirect to `/auth/login?next=…`, while `/api/*` and JSON requests return
+`401`. `/health`, `/static/*`, `/auth/login` and `/auth/logout` stay public.
 
 ## Pages
 
@@ -17,9 +20,15 @@ to enabled plugin JSON pages; every other POST route above wins over it.
 | GET | `/plugins/install` | Zip upload form and format guide |
 | GET | `/plugins/sample.zip` | Downloadable example plugin archive |
 | GET | `/plugins/<key>/configure` | Plugin settings form |
-| GET | `/settings` | Expose IP and sidebar settings |
-| GET | `/maintenance?refresh=1` | App version/update card and app log cleanup |
-| GET | `/applog` | App log viewer (last 200 lines + Load more) |
+| GET | `/auth/login?next=/path` | Sign-in form (only when authentication is enabled) |
+| GET | `/settings` | Expose IP, authentication, cache, storage and sidebar settings |
+| GET | `/maintenance?refresh=1` | App version/update card only (linked as "Update" in the Maintenance menu) |
+| GET | `/applog` | App log viewer (last 200 lines + Load more) plus log housekeeping (current/old logs, clear old logs) |
+| GET | `/scheduler` | Scheduler: job CRUD and task list (last run + result per job) |
+| GET | `/scheduler/new` | New scheduled job form |
+| GET | `/scheduler/<id>/edit` | Edit scheduled job form |
+| GET | `/ddns` | DDNS endpoint list and CRUD (DDNS Toolkit plugin, when enabled) |
+| GET | `/ddns/settings` | DDNS sync interval and environment variables (DDNS Toolkit plugin, when enabled) |
 | GET | `/ai?provider=&sort=&dir=&refresh=1` | AI Manager: saved keys and sortable model catalogue |
 | GET | `/resources` | System/app/per-plugin usage (System Monitor plugin) |
 | GET | `/processes?sort=cpu&dir=desc` | Sortable process list (System Monitor plugin) |
@@ -63,6 +72,8 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | GET | `/api/app-log?lines=N` | Current app-log tail (default 200; `download=1` returns plain text) |
 | GET | `/api/ai/models?provider=&sort=&dir=&refresh=1` | AI model catalogue; JSON with `ok`, `error`, `models`, `sort`, `dir` (never includes API keys) |
 | GET | `/api/app-usage` | Control panel PID, CPU%, RAM bytes (System Monitor plugin) |
+| GET | `/api/scheduler/runs/<id>?lines=N` | Job run log: `ok`, `runs` with `started_at`, `finished_at`, `result`, `message`, `output` (`N` capped at 200, default 50) |
+| GET | `/api/ddns/status` | DDNS widget snapshot: `total`, `enabled`, `last_sync`, `last_result`, `last_message`, `sync_interval` (DDNS Toolkit plugin) |
 | GET | `/api/gaming-performance/processes?refresh=1` | Running processes as `{pid, name}`; JSON `ok`, `processes` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/sample` | Latest sample, history, settings and `presentmon` flag; JSON `ok`, `monitoring` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/settings?action=toggle\|process\|interval\|install_presentmon\|presence\|leave&...` | Save on/off, PID/name or interval, start PresentMon's fixed winget install, or keep/stop page-scoped monitoring via a heartbeat; JSON `ok`, `message` (Win11GamingToolkit plugin) |
@@ -97,8 +108,19 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/maintenance/update/git` | Fixed `git pull --ff-only` for git checkouts; redirect to `/maintenance` |
 | POST | `/ai/keys` | Save AI provider `api_key` (blank keeps the current one) and `base_url`; redirect to `/ai` |
 | POST | `/ai/keys/clear` | Remove the saved key but keep the base URL; redirect to `/ai` |
+| POST | `/auth/login` | `username`, `password`, optional local `next`; sets the signed session cookie on success |
+| POST | `/auth/logout` | Delete the session cookie; redirect to `/auth/login` |
+| POST | `/settings/auth` | Save `enabled`, `username` and optional new `password`; redirect to `/settings` |
+| POST | `/settings/auth/disable` | Keep credentials but stop enforcing login; redirect to `/settings` |
+| POST | `/settings/cache` | Save `enabled`, Redis/Valkey `url` and `ttl`, then reconnect; redirect to `/settings` |
 | POST | `/settings/bind-host` | Save bind IP, restart server, redirect to new address |
 | POST | `/settings/sidebar` | Save `open=1\|0`; JSON response when `Accept: application/json` |
+| POST | `/scheduler` | Create job: `name`, `job_type`, `interval`, `config` (JSON), `enabled`; redirect to `/scheduler` |
+| POST | `/scheduler/<id>/edit` | Save a job with the same fields |
+| POST | `/scheduler/<id>/delete` | Delete a job and its run log |
+| POST | `/scheduler/<id>/toggle` | Toggle `enabled` |
+| POST | `/scheduler/<id>/run` | Queue a manual run; result appears in the run log |
+| POST | `/api/ddns` | DDNS actions: `sync`, `test_endpoint`, `save_endpoint`, `delete_endpoint`, `toggle_endpoint`, `save_settings`, `add_env` (DDNS Toolkit plugin, JSON response) |
 
 ### Shared live poll
 

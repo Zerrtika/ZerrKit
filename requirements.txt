@@ -1,3 +1,10 @@
-# Runtime dependencies (Python 3.10+): Sanic for the web server, loguru for logging.
+# Runtime dependencies (Python 3.10+).
+# Sanic: web server. loguru: file/console logging.
 sanic>=25,<26
 loguru>=0.8,<1
+# Optional at runtime, required installs: Redis/Valkey cache (redis-py speaks
+# both), PostgreSQL driver (psycopg 3) and MySQL/MariaDB driver (PyMySQL).
+# SQLite needs none of these; the app starts and works with SQLite alone.
+redis>=5,<9
+psycopg[binary]>=3.2,<4
+PyMySQL>=1.1,<2

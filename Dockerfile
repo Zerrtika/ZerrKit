@@ -1,5 +1,6 @@
 # ZerrKit - Power User Toolkit container image.
-# Runtime dependencies are Sanic and loguru (see requirements.txt).
+# Runtime dependencies are listed in requirements.txt (Sanic, loguru and the
+# optional Redis/Valkey and database clients).
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -17,7 +18,8 @@ RUN mkdir -p runtime/logs logs
 # The app binds to 127.0.0.1 by default on a host. Inside a container it must
 # listen on all interfaces for Docker port publishing to work; publish the
 # container port to 127.0.0.1 on the host (see docker-compose.example.yml).
-# There is NO authentication — never expose the published port publicly.
+# Authentication is off by default — enable it in Settings before exposing the
+# published port publicly.
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

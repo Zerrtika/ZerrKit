@@ -1,13 +1,17 @@
-"""SQLite storage for plugin configuration and persisted launch state.
+"""Storage for plugin configuration and persisted launch state.
 
-Standard library only. The database lives in ``runtime/control_panel.db`` and is
-created on first use. Every operation opens a short-lived connection so the
+SQLite is the default and keeps everything in ``runtime/control_panel.db``.
+PostgreSQL or MySQL/MariaDB can be selected with the ``ZKIT_DB_*`` environment
+variables (see :func:`backend_info`); SQLite remains the fallback whenever no
+backend is configured. Every operation opens a short-lived connection so the
 threaded HTTP server never shares a connection between threads.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -21,63 +25,210 @@ ROOT = app_root()
 RUNTIME_DIR = ROOT / "runtime"
 DB_FILE = RUNTIME_DIR / "control_panel.db"
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
+_BACKEND_ALIASES = {"postgresql": "postgres", "pg": "postgres", "mariadb": "mysql"}
+_SUPPORTED = {"sqlite", "postgres", "mysql"}
 
--- AI Manager provider credentials. Stored as plain text in this local DB; the
--- UI masks them and never exposes them through an API response.
-CREATE TABLE IF NOT EXISTS ai_keys (
-    provider   TEXT PRIMARY KEY,
-    api_key    TEXT NOT NULL DEFAULT '',
-    base_url   TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT ''
-);
 
-CREATE TABLE IF NOT EXISTS plugins (
-    key            TEXT PRIMARY KEY,
-    name           TEXT NOT NULL,
-    description    TEXT NOT NULL DEFAULT '',
-    version        TEXT NOT NULL DEFAULT '',
-    author         TEXT NOT NULL DEFAULT '',
-    rel_dir        TEXT NOT NULL,
-    platforms      TEXT NOT NULL DEFAULT '{}',
-    requirements   TEXT NOT NULL DEFAULT '[]',
-    plugin_type    TEXT NOT NULL DEFAULT 'service',
-    host           TEXT NOT NULL DEFAULT '127.0.0.1',
-    port           INTEGER NOT NULL,
-    start_timeout  REAL NOT NULL DEFAULT 12,
-    enabled        INTEGER NOT NULL DEFAULT 1,
-    config         TEXT NOT NULL DEFAULT '{}',
-    show_json_config INTEGER NOT NULL DEFAULT 1,
-    pages          TEXT NOT NULL DEFAULT '{}',
-    hooks          TEXT NOT NULL DEFAULT '{}',
-    dependencies   TEXT NOT NULL DEFAULT '[]',
-    home_widget_only INTEGER NOT NULL DEFAULT 0,
-    builtin        INTEGER NOT NULL DEFAULT 0,
-    installed_at   TEXT NOT NULL
-);
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
 
-CREATE TABLE IF NOT EXISTS service_state (
-    key        TEXT PRIMARY KEY,
-    pgid       INTEGER,
-    started_at TEXT
-);
 
-CREATE INDEX IF NOT EXISTS idx_plugins_port ON plugins(port);
-"""
+def backend() -> str:
+    """Configured storage backend; SQLite unless ``ZKIT_DB_TYPE`` says otherwise."""
+    raw = _env("ZKIT_DB_TYPE", "sqlite").lower()
+    raw = _BACKEND_ALIASES.get(raw, raw)
+    return raw if raw in _SUPPORTED else "sqlite"
+
+
+BACKEND = backend()
+
+# Connection settings are read at import time: changing them requires a restart,
+# which is also what the Settings page tells the user.
+PG_HOST = _env("ZKIT_DB_HOST", "127.0.0.1")
+PG_PORT = int(_env("ZKIT_DB_PORT", "5432") or 5432)
+PG_NAME = _env("ZKIT_DB_NAME", "zerrkit")
+PG_USER = _env("ZKIT_DB_USER", "zerrkit")
+PG_PASSWORD = _env("ZKIT_DB_PASSWORD")
+MYSQL_HOST = _env("ZKIT_DB_HOST", "127.0.0.1")
+MYSQL_PORT = int(_env("ZKIT_DB_PORT", "3306") or 3306)
+MYSQL_NAME = _env("ZKIT_DB_NAME", "zerrkit")
+MYSQL_USER = _env("ZKIT_DB_USER", "zerrkit")
+MYSQL_PASSWORD = _env("ZKIT_DB_PASSWORD")
+
+
+def backend_info() -> dict[str, str]:
+    """Safe, displayable description of the active storage backend."""
+    if BACKEND == "sqlite":
+        return {
+            "type": "sqlite", "label": "SQLite",
+            "detail": str(DB_FILE), "configured": "no",
+        }
+    if BACKEND == "postgres":
+        return {
+            "type": "postgres", "label": "PostgreSQL",
+            "detail": f"{PG_HOST}:{PG_PORT}/{PG_NAME}", "configured": "yes",
+        }
+    return {
+        "type": "mysql", "label": "MySQL / MariaDB",
+        "detail": f"{MYSQL_HOST}:{MYSQL_PORT}/{MYSQL_NAME}", "configured": "yes",
+    }
+
+
+def check_connection() -> tuple[bool, str]:
+    """Best-effort connectivity check for the Settings page."""
+    try:
+        with connection() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return True, "Connected."
+    except Exception as exc:
+        return False, str(exc)[:300]
+
+
+# --- schema ---------------------------------------------------------------------
+
+def _schema_statements() -> list[str]:
+    """DDL shared by all backends, with backend-specific identity/index syntax."""
+    if BACKEND == "sqlite":
+        identity = "id INTEGER PRIMARY KEY AUTOINCREMENT"
+        indexed = "CREATE INDEX IF NOT EXISTS {} ON {}({})"
+        suffix = ""
+    elif BACKEND == "postgres":
+        identity = "id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"
+        indexed = "CREATE INDEX IF NOT EXISTS {} ON {}({})"
+        suffix = ""
+    else:
+        identity = "id BIGINT AUTO_INCREMENT PRIMARY KEY"
+        # MySQL has no CREATE INDEX IF NOT EXISTS; init_db() ignores duplicates.
+        indexed = "CREATE INDEX {} ON {}({})"
+        suffix = " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+
+    statements = [
+        """CREATE TABLE IF NOT EXISTS settings (
+            key   VARCHAR(191) PRIMARY KEY,
+            value TEXT NOT NULL
+        )""",
+        """-- AI Manager provider credentials. Stored as plain text in this DB;
+        -- the UI masks them and never exposes them through an API response.
+        CREATE TABLE IF NOT EXISTS ai_keys (
+            provider   VARCHAR(64) PRIMARY KEY,
+            api_key    TEXT NOT NULL DEFAULT '',
+            base_url   TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        )""",
+        """CREATE TABLE IF NOT EXISTS plugins (
+            key            VARCHAR(191) PRIMARY KEY,
+            name           VARCHAR(191) NOT NULL,
+            description    TEXT NOT NULL DEFAULT '',
+            version        VARCHAR(64) NOT NULL DEFAULT '',
+            author         VARCHAR(191) NOT NULL DEFAULT '',
+            rel_dir        TEXT NOT NULL,
+            platforms      TEXT NOT NULL DEFAULT '{}',
+            requirements   TEXT NOT NULL DEFAULT '[]',
+            plugin_type    VARCHAR(32) NOT NULL DEFAULT 'service',
+            host           VARCHAR(191) NOT NULL DEFAULT '127.0.0.1',
+            port           INTEGER NOT NULL,
+            start_timeout  REAL NOT NULL DEFAULT 12,
+            enabled        INTEGER NOT NULL DEFAULT 1,
+            config         TEXT NOT NULL DEFAULT '{}',
+            show_json_config INTEGER NOT NULL DEFAULT 1,
+            pages          TEXT NOT NULL DEFAULT '{}',
+            hooks          TEXT NOT NULL DEFAULT '{}',
+            dependencies   TEXT NOT NULL DEFAULT '[]',
+            home_widget_only INTEGER NOT NULL DEFAULT 0,
+            builtin        INTEGER NOT NULL DEFAULT 0,
+            installed_at   TEXT NOT NULL
+        )""" + suffix,
+        """CREATE TABLE IF NOT EXISTS service_state (
+            key        VARCHAR(191) PRIMARY KEY,
+            pgid       INTEGER,
+            started_at TEXT
+        )""" + suffix,
+        """-- Core scheduler: job definitions plus one row per execution. Every job
+        -- type is resolved through a registry (built-in or a trusted plugin
+        -- module); the DB only stores validated names and JSON config.
+        CREATE TABLE IF NOT EXISTS scheduled_jobs (
+            """ + identity + """,
+            name             VARCHAR(191) NOT NULL,
+            job_type         VARCHAR(64) NOT NULL,
+            interval_seconds INTEGER NOT NULL DEFAULT 300,
+            config           TEXT NOT NULL DEFAULT '{}',
+            enabled          INTEGER NOT NULL DEFAULT 1,
+            next_run_at      TEXT NOT NULL DEFAULT '',
+            last_run_at      TEXT NOT NULL DEFAULT '',
+            last_result      VARCHAR(16) NOT NULL DEFAULT 'n/a',
+            last_message     TEXT NOT NULL DEFAULT '',
+            created_at       TEXT NOT NULL
+        )""" + suffix,
+        """CREATE TABLE IF NOT EXISTS job_runs (
+            """ + identity + """,
+            job_id      INTEGER NOT NULL,
+            started_at  TEXT NOT NULL,
+            finished_at TEXT NOT NULL DEFAULT '',
+            result      VARCHAR(16) NOT NULL DEFAULT 'running',
+            message     TEXT NOT NULL DEFAULT '',
+            output      TEXT NOT NULL DEFAULT ''
+        )""" + suffix,
+        indexed.format("idx_plugins_port", "plugins", "port"),
+        # Plain (job_id, id) also works on MySQL 5.7 / MariaDB and is equally
+        # usable for the ORDER BY id DESC queries.
+        indexed.format("idx_job_runs_job", "job_runs", "job_id, id"),
+    ]
+    return statements
+
+
+class _Connection:
+    """Thin adapter: translate SQLite ``?`` placeholders and hide driver details."""
+
+    def __init__(self, raw: Any) -> None:
+        self.raw = raw
+
+    def execute(self, sql: str, params: Any = ()) -> Any:
+        if BACKEND != "sqlite":
+            sql = sql.replace("?", "%s")
+        return self.raw.execute(sql, params)
+
+    def commit(self) -> None:
+        self.raw.commit()
+
+    def rollback(self) -> None:
+        self.raw.rollback()
+
+    def close(self) -> None:
+        self.raw.close()
 
 
 @contextmanager
-def connection() -> Iterator[sqlite3.Connection]:
+def connection() -> Iterator[_Connection]:
     """Yield a connection that commits on success and rolls back on error."""
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_FILE, timeout=10)
-    conn.row_factory = sqlite3.Row
+    if BACKEND == "sqlite":
+        RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        raw: Any = sqlite3.connect(DB_FILE, timeout=10)
+        raw.row_factory = sqlite3.Row
+        raw.execute("PRAGMA foreign_keys = ON")
+    elif BACKEND == "postgres":
+        try:
+            psycopg = importlib.import_module("psycopg")
+            dict_row = importlib.import_module("psycopg.rows").dict_row
+        except ImportError as exc:
+            raise RuntimeError(
+                "PostgreSQL support needs psycopg: pip install 'psycopg[binary]'"
+            ) from exc
+        raw = psycopg.connect(
+            host=PG_HOST, port=PG_PORT, dbname=PG_NAME, user=PG_USER,
+            password=PG_PASSWORD, row_factory=dict_row,
+        )
+    else:
+        try:
+            pymysql = importlib.import_module("pymysql")
+        except ImportError as exc:
+            raise RuntimeError("MySQL support needs PyMySQL: pip install PyMySQL") from exc
+        raw = pymysql.connect(
+            host=MYSQL_HOST, port=MYSQL_PORT, user=MYSQL_USER,
+            password=MYSQL_PASSWORD, database=MYSQL_NAME, charset="utf8mb4",
+            autocommit=False, cursorclass=pymysql.cursors.DictCursor,
+        )
+    conn = _Connection(raw)
     try:
-        conn.execute("PRAGMA foreign_keys = ON")
         yield conn
         conn.commit()
     except Exception:
@@ -87,15 +238,60 @@ def connection() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def _migrate_legacy_launchers(conn: sqlite3.Connection) -> None:
-    """Convert the old launcher columns and list-style platforms to a map.
+def _columns(conn: _Connection, table: str) -> set[str]:
+    if BACKEND == "sqlite":
+        rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+        return {str(row["name"]) for row in rows}
+    if BACKEND == "postgres":
+        rows = conn.execute(
+            "SELECT column_name AS name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = ?",
+            (table,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT column_name AS name FROM information_schema.columns "
+            "WHERE table_schema = DATABASE() AND table_name = ?",
+            (table,),
+        ).fetchall()
+    return {str(row["name"]) for row in rows}
 
-    Old manifests had ``launcher`` / ``launcher_posix`` and a ``platforms`` list.
-    New manifests keep one launcher (a script path or a command) per platform.
-    """
-    rows = conn.execute(
-        "SELECT key, platforms FROM plugins"
-    ).fetchall()
+
+def _insert_id(table: str, values: dict[str, Any]) -> int:
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+    sql = f"INSERT INTO {table} ({columns}) VALUES ({placeholders})"
+    with connection() as conn:
+        if BACKEND == "postgres":
+            row = conn.execute(sql + " RETURNING id", tuple(values.values())).fetchone()
+            return int(row["id"])
+        cursor = conn.execute(sql, tuple(values.values()))
+        return int(cursor.lastrowid)
+
+
+def _upsert(table: str, key_columns: tuple[str, ...], values: dict[str, Any]) -> None:
+    """INSERT ... ON CONFLICT that also works on MySQL/MariaDB."""
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+    updates = [
+        f"{column} = {'VALUES' if BACKEND == 'mysql' else 'excluded'}.{column}"
+        for column in values if column not in key_columns
+    ]
+    sql = f"INSERT INTO {table} ({columns}) VALUES ({placeholders})"
+    if BACKEND == "mysql":
+        sql += " ON DUPLICATE KEY UPDATE " + ", ".join(updates)
+    else:
+        sql += (
+            f" ON CONFLICT ({', '.join(key_columns)}) DO UPDATE SET "
+            + ", ".join(updates)
+        )
+    with connection() as conn:
+        conn.execute(sql, tuple(values.values()))
+
+
+def _migrate_legacy_launchers(conn: _Connection) -> None:
+    """Convert the old launcher columns and list-style platforms to a map."""
+    rows = conn.execute("SELECT key, platforms FROM plugins").fetchall()
     legacy = {
         row["key"]: dict(row)
         for row in conn.execute("SELECT key, launcher, launcher_posix FROM plugins")
@@ -113,7 +309,6 @@ def _migrate_legacy_launchers(conn: sqlite3.Connection) -> None:
             continue  # already migrated
         names = old if isinstance(old, list) else []
         if not names:
-            # Very old rows had no platforms column at all.
             names = ["windows", "linux", "macos"] if posix else ["windows"]
         platforms = {}
         for name in names:
@@ -124,49 +319,40 @@ def _migrate_legacy_launchers(conn: sqlite3.Connection) -> None:
             "UPDATE plugins SET platforms = ?, requirements = ? WHERE key = ?",
             (json.dumps(platforms), "[]", row["key"]),
         )
-    # SQLite 3.35+ can drop columns; older builds can keep the unused ones.
     for column in ("launcher", "launcher_posix"):
         try:
             conn.execute(f"ALTER TABLE plugins DROP COLUMN {column}")
-        except sqlite3.OperationalError:
+        except Exception:
+            # Older SQLite builds and some MySQL versions keep unused columns.
             pass
 
 
 def init_db() -> None:
     """Create the schema if needed and upgrade older rows. Safe to call often."""
     with connection() as conn:
-        conn.executescript(SCHEMA)
-        columns = {row["name"] for row in conn.execute("PRAGMA table_info(plugins)")}
-        if "platforms" not in columns:
-            conn.execute(
-                "ALTER TABLE plugins ADD COLUMN platforms TEXT NOT NULL DEFAULT '{}'"
-            )
-        if "requirements" not in columns:
-            conn.execute(
-                "ALTER TABLE plugins ADD COLUMN requirements TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "plugin_type" not in columns:
-            conn.execute(
-                "ALTER TABLE plugins ADD COLUMN plugin_type "
-                "TEXT NOT NULL DEFAULT 'service'"
-            )
-        if "show_json_config" not in columns:
-            conn.execute(
-                "ALTER TABLE plugins ADD COLUMN show_json_config "
-                "INTEGER NOT NULL DEFAULT 1"
-            )
-        if "pages" not in columns:
-            conn.execute("ALTER TABLE plugins ADD COLUMN pages TEXT NOT NULL DEFAULT '{}'")
-        if "hooks" not in columns:
-            conn.execute("ALTER TABLE plugins ADD COLUMN hooks TEXT NOT NULL DEFAULT '{}'")
-        if "dependencies" not in columns:
-            conn.execute(
-                "ALTER TABLE plugins ADD COLUMN dependencies TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "home_widget_only" not in columns:
-            conn.execute(
-                "ALTER TABLE plugins ADD COLUMN home_widget_only INTEGER NOT NULL DEFAULT 0"
-            )
+        for statement in _schema_statements():
+            try:
+                conn.execute(statement)
+            except Exception as exc:
+                # MySQL cannot use CREATE INDEX IF NOT EXISTS; ignore duplicates.
+                if BACKEND == "mysql" and "index" in statement.lower() and (
+                    "duplicate" in str(exc).lower() or "exists" in str(exc).lower()
+                ):
+                    continue
+                raise
+        columns = _columns(conn, "plugins")
+        for column, ddl in (
+            ("platforms", "TEXT NOT NULL DEFAULT '{}'"),
+            ("requirements", "TEXT NOT NULL DEFAULT '[]'"),
+            ("plugin_type", "VARCHAR(32) NOT NULL DEFAULT 'service'"),
+            ("show_json_config", "INTEGER NOT NULL DEFAULT 1"),
+            ("pages", "TEXT NOT NULL DEFAULT '{}'"),
+            ("hooks", "TEXT NOT NULL DEFAULT '{}'"),
+            ("dependencies", "TEXT NOT NULL DEFAULT '[]'"),
+            ("home_widget_only", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE plugins ADD COLUMN {column} {ddl}")
         if "launcher" in columns or "launcher_posix" in columns:
             _migrate_legacy_launchers(conn)
         # LocalhostRouter and System Monitor are published in the plugin
@@ -189,12 +375,7 @@ def get_setting(key: str, default: str | None = None) -> str | None:
 
 
 def set_setting(key: str, value: str) -> None:
-    with connection() as conn:
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
+    _upsert("settings", ("key",), {"key": key, "value": value})
 
 
 def delete_setting(key: str) -> None:
@@ -216,14 +397,10 @@ def get_ai_key(provider: str) -> dict[str, Any] | None:
 def set_ai_key(
     provider: str, api_key: str, base_url: str, updated_at: str
 ) -> None:
-    with connection() as conn:
-        conn.execute(
-            "INSERT INTO ai_keys (provider, api_key, base_url, updated_at) "
-            "VALUES (?, ?, ?, ?) ON CONFLICT(provider) DO UPDATE SET "
-            "api_key = excluded.api_key, base_url = excluded.base_url, "
-            "updated_at = excluded.updated_at",
-            (provider, api_key, base_url, updated_at),
-        )
+    _upsert("ai_keys", ("provider",), {
+        "provider": provider, "api_key": api_key,
+        "base_url": base_url, "updated_at": updated_at,
+    })
 
 
 # --- plugins -------------------------------------------------------------------
@@ -299,13 +476,9 @@ def get_state(key: str) -> dict[str, Any]:
 
 
 def set_state(key: str, pgid: int | None, started_at: str) -> None:
-    with connection() as conn:
-        conn.execute(
-            "INSERT INTO service_state (key, pgid, started_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET pgid = excluded.pgid, "
-            "started_at = excluded.started_at",
-            (key, pgid, started_at),
-        )
+    _upsert("service_state", ("key",), {
+        "key": key, "pgid": pgid, "started_at": started_at,
+    })
 
 
 def clear_state(key: str) -> None:
@@ -317,3 +490,91 @@ def rename_state(old_key: str, new_key: str) -> None:
     """Move persisted launch state to a renamed plugin key."""
     with connection() as conn:
         conn.execute("UPDATE service_state SET key = ? WHERE key = ?", (new_key, old_key))
+
+
+# --- scheduler ------------------------------------------------------------------
+
+MAX_JOB_OUTPUT = 20000
+
+
+def list_scheduled_jobs() -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM scheduled_jobs ORDER BY lower(name), id"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_scheduled_job(job_id: int) -> dict[str, Any] | None:
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM scheduled_jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def insert_scheduled_job(values: dict[str, Any]) -> int:
+    return _insert_id("scheduled_jobs", values)
+
+
+def update_scheduled_job(job_id: int, values: dict[str, Any]) -> None:
+    if not values:
+        return
+    assignments = ", ".join(f"{column} = ?" for column in values)
+    with connection() as conn:
+        conn.execute(
+            f"UPDATE scheduled_jobs SET {assignments} WHERE id = ?",
+            (*values.values(), job_id),
+        )
+
+
+def delete_scheduled_job(job_id: int) -> None:
+    with connection() as conn:
+        conn.execute("DELETE FROM job_runs WHERE job_id = ?", (job_id,))
+        conn.execute("DELETE FROM scheduled_jobs WHERE id = ?", (job_id,))
+
+
+def list_job_runs(job_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM job_runs WHERE job_id = ? ORDER BY id DESC LIMIT ?",
+            (job_id, max(1, min(limit, 500))),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def insert_job_run(job_id: int, started_at: str) -> int:
+    return _insert_id("job_runs", {"job_id": job_id, "started_at": started_at})
+
+
+def update_job_run(
+    run_id: int, finished_at: str, result: str, message: str, output: str
+) -> None:
+    with connection() as conn:
+        conn.execute(
+            "UPDATE job_runs SET finished_at = ?, result = ?, message = ?, output = ? "
+            "WHERE id = ?",
+            (finished_at, result, message[:500], output[:MAX_JOB_OUTPUT], run_id),
+        )
+
+
+def prune_job_runs(job_id: int, keep: int = 100) -> None:
+    """Keep only the newest runs so the log table cannot grow without bound.
+
+    Uses a portable Python-side keep list (MySQL disallows LIMIT in some
+    subqueries, PostgreSQL needs different quoting for DELETE ... USING).
+    """
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT id FROM job_runs WHERE job_id = ? ORDER BY id DESC LIMIT ?",
+            (job_id, max(1, keep)),
+        ).fetchall()
+        kept = [int(row["id"]) for row in rows]
+        if kept:
+            placeholders = ", ".join("?" for _ in kept)
+            conn.execute(
+                f"DELETE FROM job_runs WHERE job_id = ? AND id NOT IN ({placeholders})",
+                (job_id, *kept),
+            )
+        else:
+            conn.execute("DELETE FROM job_runs WHERE job_id = ?", (job_id,))
