@@ -81,8 +81,8 @@ authentication until you enable it in Settings**.
 1. On Windows, run `build.bat` to create `dist\Zerrkit.exe` and
    `dist\ZerrkitGUI.exe`, each with a Desktop shortcut. On any host,
    `python build_gui.py` builds just `ZerrkitGUI` (PyInstaller is build-only).
-   Tagged releases publish `ZerrkitGUI-0.0.3-windows.exe`,
-   `ZerrkitGUI-0.0.3-macos` and `ZerrkitGUI-0.0.3-linux`.
+   Tagged releases publish `ZerrkitGUI-<version>-windows.exe`,
+   `ZerrkitGUI-<version>-macos` and `ZerrkitGUI-<version>-linux`.
 2. `Zerrkit.exe` opens the TUI; `Zerrkit.exe --server --port 8765` runs only the
    HTTP server, `--gui` opens the GUI; `ZerrkitGUI.exe` opens the GUI directly.
    The GUI exe is windowed, so no console window appears.

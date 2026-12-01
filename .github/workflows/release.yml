@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.0.3)'
+        description: 'Release tag (e.g. v0.0.4)'
         required: true
-        default: 'v0.0.3'
+        default: 'v0.0.4'
 
 permissions:
   contents: write
 
 env:
-  VERSION: '0.0.3'
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   gui:
@@ -62,7 +62,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish v0.0.3 release
+    name: Publish release
     needs: gui
     runs-on: ubuntu-latest
     steps:
@@ -73,6 +73,7 @@ jobs:
 
       - name: Stage release assets
         run: |
+          VERSION="${TAG#v}"
           mkdir -p assets
           cp "artifacts/gui-windows/ZerrkitGUI.exe" "assets/ZerrkitGUI-${VERSION}-windows.exe"
           cp "artifacts/gui-macos/ZerrkitGUI" "assets/ZerrkitGUI-${VERSION}-macos"
@@ -82,14 +83,14 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: ZerrKit 0.0.3
+          tag_name: ${{ env.TAG }}
+          name: ZerrKit ${{ env.TAG }}
           body: |
-            GUI binaries for Windows, macOS and Linux (version 0.0.3).
+            GUI binaries for Windows, macOS and Linux (${{ env.TAG }}).
 
             The panel also runs as a web server: `python control_panel/app.py`.
             On a host it binds to 127.0.0.1 and has no authentication until you
             enable it in Settings. Docker images are published separately as
-            `zerrtika/zerrkit:0.0.3` and `latest`.
+            `zerrtika/zerrkit:${{ env.TAG }}` and `latest`.
           files: assets/*
           generate_release_notes: true
