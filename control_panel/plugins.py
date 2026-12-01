@@ -6,9 +6,9 @@ relative path to a script/binary in the plugin folder or a plain command line
 (``python3 main.py``). The control panel tokenizes that validated string and
 starts it with ``shell=False``; no HTTP input ever reaches ``subprocess``.
 
-Manifests may also declare host requirements (executables that must be on
-PATH). They are reported as satisfied/unsatisfied on the plugins page and
-checked again before a service is started.
+Manifests may also declare host requirements (executables on PATH or in a
+standard install directory). They are reported as satisfied/unsatisfied on the
+plugins page and checked again before a service is started.
 """
 
 from __future__ import annotations
@@ -712,6 +712,32 @@ def write_runtime_config(key: str) -> Path | None:
     return target
 
 
+_STANDARD_BIN_DIRS = (
+    "/usr/local/bin", "/usr/bin", "/bin",
+    "/usr/local/sbin", "/usr/sbin", "/sbin", "/opt/bin",
+)
+
+
+def _command_available(command: str) -> bool:
+    """PATH first, then standard install dirs for minimal-PATH hosts (Alpine)."""
+    if shutil.which(command):
+        return True
+    if os.name == "nt" or "/" in command or "\\" in command:
+        return False
+    directories = list(_STANDARD_BIN_DIRS)
+    home = os.environ.get("HOME", "")
+    if home:
+        directories.append(str(Path(home) / ".local/bin"))
+    for directory in directories:
+        candidate = Path(directory) / command
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def host_requirements(
     row: dict[str, Any], host_os: str | None = None
 ) -> list[dict[str, Any]]:
@@ -729,7 +755,7 @@ def host_requirements(
     except PluginError:
         return []
     return [
-        {**item, "satisfied": shutil.which(item["command"]) is not None}
+        {**item, "satisfied": _command_available(item["command"])}
         for item in combined
     ]
 

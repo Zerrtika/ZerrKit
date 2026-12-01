@@ -14,7 +14,7 @@ repository root.
 | `key` | 2–32 lowercase letters/digits/underscores, starting with a letter; unique; folder is `plugins/<key>/` |
 | `name`, `description`, `version`, `author` | Display metadata |
 | `platforms` | Object keyed by `windows`, `linux`, `macos`; each value `{ "launcher": ..., "requirements": [...] }` |
-| `requirements` | Global list of executable names (or `{name, command}` objects) checked on PATH |
+| `requirements` | Global list of executable names (or `{name, command}` objects) checked on PATH, then in standard binary directories (useful on Alpine/minimal PATH) |
 | `type` | `service` (controllable homepage widget) or `widget` (dashboard/non-service plugin) |
 | `host`, `port` | Listen address for services; dashboard plugins use `port: 0` |
 | `start_timeout` | Seconds to wait for the listening port (1–120) |
@@ -127,7 +127,7 @@ Their helper commands pass `CREATE_NO_WINDOW` on Windows, so the windowless GUI
 never flashes a console during the five-second polls (System Monitor's PowerShell
 sampling is hidden for the same reason).
 
-### Docker Toolkit (`docker_toolkit`, 0.0.17)
+### Docker Toolkit (`docker_toolkit`, 0.0.18)
 
 Pages: `/docker/containers`, `/docker/compose`, `/docker/volumes`,
 `/docker/networks`, `/docker/settings`, plus `/api/docker/*` handlers. Every
@@ -168,7 +168,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.13)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.14)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
