@@ -1,4 +1,4 @@
 {
-  "version": "0.0.5",
-  "notes": "Single-pass schema init, authoritative host compatibility and navigation/marketplace UI fixes."
+  "version": "0.0.6",
+  "notes": "Themed 404 page and a working nested DDNS endpoints route."
 }
