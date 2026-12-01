@@ -40,13 +40,14 @@ supported through the same Settings page and environment variables.
 
 ## Available plugins
 
-| Plugin | What it adds |
-| --- | --- |
-| **SimpleReverseProxy** | A configurable local reverse proxy. Set source and target addresses on its Configure page before starting. |
-| **System Monitor** | `/resources`, `/processes`, `/api/app-usage` and the live CPU/RAM navbar badge. |
-| **Win11GamingToolkit** | Windows 11 tweaks, libraries/services/telemetry controls, DNS latency checker and a per-process performance meter — all in one sidebar dropdown. |
-| **Docker Toolkit** | Containers, Compose projects with a file editor, volumes, networks and Docker paths. Checks the daemon as well as the CLI, with a Start Docker button; adds a homepage status card. |
-| **Reverse Proxy Toolkit** | Deploy Caddy and HAProxy via Compose; port selector, env vars, highlighted/linted `Caddyfile`/`haproxy.cfg` editors with autocomplete, extra files and a Caddy plugin builder. Requires Docker Toolkit. Adds a homepage status card. Nginx/Traefik are not implemented yet. |
+| Plugin | Platforms | What it adds |
+| --- | --- | --- |
+| **SimpleReverseProxy** | Windows, Linux, macOS | A configurable local reverse proxy. Set source and target addresses on its Configure page before starting; its homepage card comes from the shared widget hook. |
+| **System Monitor** | Windows, Linux, macOS | `/resources`, `/processes`, `/api/app-usage` and the live CPU/RAM navbar badge. Helper shell commands stay hidden from the GUI. |
+| **Win11GamingToolkit** | Windows | Windows 11 tweaks, runtime checks and winget helpers, service/telemetry controls, DNS latency checker and a per-process performance meter — seven pages in one sidebar dropdown. |
+| **Docker Toolkit** | Windows, Linux, macOS | Containers, Compose projects with a linted YAML/`.env` editor, volumes with driver/advanced options, networks and Docker paths. Checks the daemon as well as the CLI, with a Start Docker button; adds a homepage status card. |
+| **Reverse Proxy Toolkit** | Windows, Linux, macOS | Deploy Caddy and HAProxy with Docker Compose: port selector, env editor, highlighted/linted config editors with autocomplete, extra files and a Caddy plugin builder. Detects leftover containers and legacy files from updates. Requires Docker Toolkit; adds a homepage status card. Nginx/Traefik are not implemented yet. |
+| **DDNS Toolkit** | Windows, Linux, macOS | Manage DDNS endpoints (Spaceship, Cloudflare, DuckDNS, No-IP) with a full hostname, address and TTL per endpoint; provider credentials live in the Settings env map and each resolver has a Test button. A managed scheduler job syncs endpoints; adds a homepage status card. |
 
 Install any of them from `/plugins/marketplace` in one click. Older Windows
 gaming plugins (Win11GamingTweaker, Win11DNSChecker and
