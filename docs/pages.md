@@ -43,7 +43,9 @@ state. Request values must never become a command or a filesystem path.
 - `group` is optional. Pages sharing the same `group` string are rendered as one
   nested daisyUI dropdown **inside the sidebar's Toolkits menu** (parent label =
   the group name); the dropdown opens automatically while one of its child pages
-  is active. Pages without a group stay as flat links outside Toolkits.
+  is active. Pages without a group stay as flat links outside Toolkits, except
+  System Monitor's `/resources` and `/processes` pages: the core places them in
+  the **Maintenance** dropdown as "Resources" and "List processes".
   Win11GamingToolkit uses group `Win11GamingToolkit` for all seven of its pages,
   so they appear in one nested dropdown. Plugins can also add their own items to
   the Toolkits menu through the [`toolkits` hook](hooks.md).
@@ -123,7 +125,13 @@ plus two JSON pages (`/api/ddns` actions, `/api/ddns/status` widget snapshot).
 not on `sys.path` when the core loads `pages.py`), which owns state validation,
 IP detection and the four provider adapters. Everything runs through the core's
 POST bridge — the HTML pages use one `/api/ddns` action endpoint for endpoint
-CRUD, manual sync, settings and environment variables. See
+CRUD, manual sync, settings and environment variables. Endpoint editing has
+Domain (full hostname), Address (IP or `${NAME}`, blank = auto-detect), TTL and
+a DNS resolver dropdown with an explicit provider for every endpoint (no global
+fallback), flagged when that provider's credentials are missing. On `/ddns/settings`,
+**Add variable** appends name/value fields in the browser without a request or
+reload; the single **Save settings** button posts the sync schedule and all
+variable edits (including added rows) together. See
 [plugins.md](plugins.md#ddns-toolkit-ddns_toolkit) for the provider details.
 
 ## Lifecycle

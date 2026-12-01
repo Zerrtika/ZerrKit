@@ -382,13 +382,32 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
         opened=active in {"plugins", "install", "marketplace"},
     )
 
-    # Plugin pages that declare a `group` become nested dropdowns inside
-    # Toolkits. Ungrouped pages keep their old flat placement. Enabled plugins
-    # may also contribute extra items through the `toolkits` hook.
+    # System Monitor's dashboard pages live in the Maintenance menu rather
+    # than as top-level links; the core owns that layout, not the plugin.
+    maintenance_pages = sorted(
+        [
+            page for page in plugin_pages
+            if str(page.get("path")) in {"/resources", "/processes"}
+        ],
+        key=lambda page: 0 if page["path"] == "/resources" else 1,
+    )
+    maintenance_items = "\n".join(
+        item(
+            str(page["path"]),
+            "List processes" if page["path"] == "/processes" else "Resources",
+            page_marker(page),
+            listing if page["path"] == "/processes" else activity,
+        )
+        for page in maintenance_pages
+    )
+
+    # Other plugin pages that declare a `group` become nested dropdowns inside
+    # Toolkits. Ungrouped pages keep their flat placement. Enabled plugins may
+    # also contribute extra items through the `toolkits` hook.
     grouped: dict[str, list[dict]] = {}
     flat_items: list[str] = []
     for page in plugin_pages:
-        if not page.get("nav"):
+        if not page.get("nav") or page in maintenance_pages:
             continue
         group = str(page.get("group") or "")
         if group:
@@ -414,11 +433,15 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
             item("/settings", "Settings", "settings", sliders),
             item("/maintenance", "Update", "maintenance", wrench),
             item("/applog", "App Logs", "applog", document),
+            maintenance_items,
         )),
-        opened=active in {"settings", "maintenance", "applog"},
+        opened=(
+            active in {"settings", "maintenance", "applog"}
+            or any(page_marker(page) == active for page in maintenance_pages)
+        ),
     )
 
-    return f"""    <div class="flex min-h-full flex-col items-start bg-base-200 is-drawer-close:w-14 is-drawer-open:w-64">
+    return f"""    <div class="flex min-h-full flex-col items-start bg-base-200 is-drawer-close:w-14 is-drawer-open:w-72">
       <ul class="menu w-full grow">
         <li class="menu-title"><span class="is-drawer-close:hidden">Navigation</span></li>
 {item("/", "Home", "home", home)}

@@ -67,8 +67,23 @@ html[data-theme] {
   width: 3.5rem;
 }
 
-.drawer > .drawer-toggle:checked ~ .drawer-side .is-drawer-open\:w-64 {
-  width: 16rem;
+.drawer > .drawer-toggle:checked ~ .drawer-side .is-drawer-open\:w-72 {
+  width: 18rem;
+}
+
+/* Nested menu levels (Toolkits > toolkit > page) need a little less padding
+   and must not push their caret outside the sidebar when a group name is long. */
+.drawer-side ul.menu li ul { padding-inline-start: 0.5rem; }
+.drawer-side ul.menu li details > summary,
+.drawer-side ul.menu li a {
+  min-width: 0;
+}
+.drawer-side ul.menu li details > summary > span,
+.drawer-side ul.menu li a > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .drawer > .drawer-toggle:not(:checked) ~ .drawer-side .is-drawer-close\:overflow-visible {

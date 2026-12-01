@@ -97,8 +97,10 @@ the panel to run as Administrator; the pages display that state.
 
 `pages.py` loads three isolated modules (`pages_tweaks.py`, `pages_dns.py`,
 `pages_performance.py`) and re-exports their handlers. The performance module
-adds `collect.ps1` and keeps the user's PID, interval and on/off state in
-`monitor.json`; the DNS module keeps custom resolvers in `dns_settings.json`.
+adds `collect.ps1`; the user's PID, interval and on/off state live in
+`runtime/plugin_data/win11gamingtoolkit/monitor.json`, and the DNS module keeps
+custom resolvers in `dns_settings.json` in the same folder (older in-folder
+files are migrated on first load, so marketplace updates preserve them).
 Readings live in memory (last 60 samples) and reset when a setting changes; the
 page draws its own inline SVG graphs, so it needs no JavaScript dependency.
 
@@ -185,22 +187,35 @@ plugin must be installed and enabled first.
   Toolkit. A `home_widgets` card shows deployed/running counts and offers
   **Deploy all enabled**.
 
-## DDNS Toolkit (`ddns_toolkit`, 0.0.1)
+## DDNS Toolkit (`ddns_toolkit`, 0.0.6)
 
 A cross-platform dashboard plugin (`type: widget`, `port: 0`, no launcher,
 empty platform launchers) that manages dynamic-DNS endpoints. It declares the
 `home_widgets` hook and four pages (`/ddns`, `/ddns/settings`, `/api/ddns`,
 `/api/ddns/status`). `pages.py` loads its sibling `ddns_core.py` through importlib.
 
-- **Endpoints**: each has a name, provider (`spaceship`, `cloudflare`, `duckdns`
-  or `noip`), domain, record (`@` for apex), A/AAAA type, TTL and credentials.
-  The TTL is a per-endpoint variable: it can be a number (60–86400 seconds) or a
-  `${NAME}` reference resolved from the plugin's environment map (or the panel
-  process environment) at sync time. Fixed-IP overrides and credentials accept
-  `${NAME}` references the same way. Secrets are masked in the UI; a masked or
-  blank field keeps the saved value. The endpoint card shows the resolved TTL
-  (or "unresolved" when a variable has no value). TTL is sent to Spaceship and
-  Cloudflare; DuckDNS and No-IP do not expose a TTL in their APIs.
+- **Endpoints**: each has **Domain**, **Address**, **TTL** and a **DNS resolver**
+  selector. Domain is a full hostname (`home.example.com`, or `example.com` for
+  the apex); the core splits off the record and infers A/AAAA from Address.
+  Address is an IPv4/IPv6 literal, a `${NAME}` variable, or blank to detect this
+  host's public IP. TTL is a number (60–86400 seconds) or a `${NAME}` reference.
+  The resolver dropdown lists the four providers, each marked *configured* or
+  *not configured* from the variables currently on the Settings page; choosing
+  an unconfigured resolver shows a warning, and the endpoint card flags it too.
+  TTL is sent to Spaceship and Cloudflare; DuckDNS and No-IP do not expose a TTL
+  in their APIs.
+- **Provider and secrets**: every endpoint has an explicit resolver
+  (`spaceship`, `cloudflare`, `duckdns` or `noip`); there is no global provider
+  setting or inference. Existing endpoints without a choice get the first
+  configured provider (or Spaceship) when settings are loaded. The Settings
+  page has a card per provider with fields
+  for `SPACESHIP_API_KEY` / `SPACESHIP_API_SECRET`, `CLOUDFLARE_TOKEN` plus
+  `CLOUDFLARE_ZONE_ID`, `DUCKDNS_TOKEN`, or `NOIP_USERNAME` / `NOIP_PASSWORD`,
+  and a **Test** button for each. Tests use read-only API calls where the
+  provider offers one (Spaceship and Cloudflare); DuckDNS and No-IP only confirm
+  the variables are present. Legacy `LIBDNS_*` names are accepted as aliases.
+  Older endpoints with per-endpoint credentials, record and zone ID are migrated
+  into the env map on load, so no settings are lost.
 - **Providers** use fixed HTTPS URLs and stdlib `urllib`: Spaceship
   `PUT /v1/dns/records/{domain}` with `X-API-Key`/`X-API-Secret` upserts A/AAAA
   records; Cloudflare `/zones/{zone_id}/dns_records` with a bearer token;
@@ -209,10 +224,13 @@ empty platform launchers) that manages dynamic-DNS endpoints. It declares the
   unchanged update. Public IP comes from ipify, or from the `DDNS_IPV4` /
   `DDNS_IPV6` environment variables.
 - **Sync**: the interval selector offers 1/3/5/10/15/30 minutes and 1/3/6/12/24
-  hours. Saving settings creates/updates a managed `ddns_sync` scheduler job
-  (see [architecture.md](architecture.md#scheduler)); **Sync all now** runs it
-  immediately. Results are persisted and shown on the homepage card (enabled
-  endpoint count and last sync/result) and in the job's run log.
+  hours. The single **Save settings** button stores the schedule and every
+  environment-variable edit together, then creates/updates a managed
+  `ddns_sync` scheduler job (see [architecture.md](architecture.md#scheduler)).
+  **Add variable** only appends client-side fields; nothing is saved until that
+  button is pressed. **Sync all now** runs the job immediately. Results are
+  persisted and shown on the homepage card (enabled endpoint count and last
+  sync/result) and in the job's run log.
 - **Persistence**: settings, endpoints and environment variables live in
   `zerrkit_plugins/runtime/plugin_data/ddns_toolkit/settings.json`
   (`ZBCP_DATA_DIR` override), outside the plugin folder so marketplace updates

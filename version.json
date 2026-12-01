@@ -1,4 +1,4 @@
 {
-  "version": "0.0.2",
-  "notes": "Plugin widgets, Docker/Reverse Proxy toolkits, full-app restart and Compose editor lint."
+  "version": "0.0.3",
+  "notes": "Optional login, Redis/Valkey cache, PostgreSQL/MySQL storage, grouped navigation and DDNS toolkit updates."
 }

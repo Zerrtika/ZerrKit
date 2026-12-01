@@ -29,6 +29,37 @@ A typical remote `version.json`:
 }
 ```
 
+## What survives an update
+
+An app update (`git pull --ff-only`, then restart) only replaces tracked code,
+templates and static assets. `runtime/` (the SQLite DB, service logs and
+service state) and `logs/` are gitignored, and the sibling plugin repository is
+outside `zerrkit/`. Settings (bind IP, sidebar, auth, cache), AI keys, plugin
+rows, scheduler jobs and their run logs, and all plugin runtime data therefore
+survive. The restart clears in-memory caches and the login throttle; Redis/Valkey
+data survives when that cache is enabled.
+
+A marketplace plugin update stops a running service, replaces the plugin
+folder, then restores the user-editable DB fields (`name`, `description`,
+`host`, `port`, `start_timeout`, `config`, `enabled`) from the old row. Manifest
+fields (version, launchers, requirements, pages, hooks, dependencies) come from
+the new archive. State written under
+`zerrkit_plugins/runtime/plugin_data/<key>/` — Docker Toolkit settings and
+Compose projects, Reverse Proxy Toolkit state and projects, DDNS Toolkit
+endpoints/secrets, and Win11GamingToolkit `monitor.json` / `dns_settings.json` —
+is never deleted by uninstall; older in-folder copies are migrated on first
+load. SimpleReverseProxy's `.panel-config.json` is regenerated from the saved
+DB config on the next start.
+
+Known caveats:
+
+- The service is stopped and not restarted; its PID/"Since" state is cleared.
+  Status is derived from the listening port, so the DB state is cosmetic.
+- A new manifest that rejects the old `config` leaves the plugin disabled with
+  a warning; its managed scheduler jobs stay in the DB but fail until enabled.
+- The app update does not update plugins, and an app restart does not restart
+  services that were running in their own consoles.
+
 ## Plugin marketplace
 
 `/plugins/marketplace` lists plugins from the plugin repository. It first tries
