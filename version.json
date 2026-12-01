@@ -1,4 +1,4 @@
 {
-  "version": "0.0.6",
-  "notes": "Themed 404 page and a working nested DDNS endpoints route."
+  "version": "0.0.7",
+  "notes": "Docker image CLI/Compose support, socket mounts and resilient plugin updates."
 }

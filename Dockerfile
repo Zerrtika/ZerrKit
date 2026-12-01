@@ -8,6 +8,14 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# The Docker Toolkit talks to the host daemon through a mounted
+# /var/run/docker.sock, so the image needs a CLI that can speak to it. The
+# Debian docker-cli and docker-compose packages provide the CLI and the
+# Compose plugin used by both Docker plugins, without bundling a daemon.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends docker-cli docker-compose \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 

@@ -17,6 +17,8 @@ from typing import Any
 from urllib.parse import quote, urlparse
 from urllib.request import Request
 
+from loguru import logger
+
 try:
     from . import cache, host, http_client, plugins, version
 except ImportError:  # when control_panel/ is on sys.path
@@ -298,13 +300,24 @@ def install(key: str) -> dict[str, Any]:
             plugins.update_config(
                 entry["key"], {k: v for k, v in saved.items() if k != "enabled"}
             )
-            if saved["enabled"]:
-                plugins.set_enabled(entry["key"], True)
         except plugins.PluginError as exc:
             # A new version may have changed its config schema; keep it disabled.
             plugins.set_enabled(entry["key"], False)
             raise MarketplaceError(
                 f"Installed {entry['key']}, but old settings could not be restored: {exc}"
             ) from exc
+        if saved["enabled"]:
+            try:
+                plugins.set_enabled(entry["key"], True)
+            except plugins.PluginError as exc:
+                # Requirement checks can fail transiently (e.g. the CLI is
+                # installed outside a minimal PATH). Preserve the user's choice;
+                # requirements are still enforced before a service starts and
+                # the Plugins page shows what is missing.
+                logger.warning(
+                    "Restored {} as enabled after update; re-check failed: {}",
+                    entry["key"], exc,
+                )
+                plugins.db.update_plugin(entry["key"], {"enabled": 1})
     # Re-read: restoring saved settings changes the row returned by install.
     return plugins.get_plugin(entry["key"]) or row

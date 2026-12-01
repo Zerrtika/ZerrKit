@@ -20,8 +20,14 @@ docker run -d \
   -p 127.0.0.1:8765:8765 \
   -v zerrkit-runtime:/app/runtime \
   -v zerrkit-logs:/app/logs \
+  -v /var/run/docker.sock:/var/run/docker.sock \
   zerrtika/zerrkit:latest
 ```
+
+Mounting the Docker socket lets the Docker Toolkit manage the host daemon. It
+also grants **root-equivalent access to the host** — enable authentication in
+Settings and keep the published port on a trusted network. Omit the socket
+mount if you do not use the Docker plugins.
 
 Open <http://127.0.0.1:8765>. The container publishes port **8765** and includes
 a healthcheck on `/health`.
@@ -47,7 +53,7 @@ is accepted and ignored for compatibility with the standalone executable.
 ```yaml
 services:
   zerrkit:
-    image: zerrtika/zerrkit:0.0.6
+    image: zerrtika/zerrkit:0.0.7
     container_name: zerrkit
     restart: unless-stopped
     ports:
@@ -55,6 +61,7 @@ services:
     volumes:
       - ./runtime:/app/runtime
       - ./logs:/app/logs
+      - /var/run/docker.sock:/var/run/docker.sock
 ```
 
 A complete example is in
@@ -64,10 +71,10 @@ A complete example is in
 
 | Tag | Meaning |
 | --- | --- |
-| `latest` | Most recent published release (0.0.6) |
-| `0.0.6` | Exact release, matching `version.json` in the GitHub repository |
-| `0.0.5` | Previous release |
-| `0.0.4` | Older release |
+| `latest` | Most recent published release (0.0.7) |
+| `0.0.7` | Exact release, matching `version.json` in the GitHub repository |
+| `0.0.6` | Previous release |
+| `0.0.5` | Older release |
 
 Every tag is built from the matching committed source on GitHub (not from local
 working-tree changes), with OCI `org.opencontainers.image.*` metadata labels
@@ -105,6 +112,9 @@ forwarded as CLI flags, for example `--verbose`.
 - Plugin pages, the marketplace and the template hook system; host OS detection
   decides which plugins can be installed and enabled.
 - `/settings` (bind IP, sidebar), `/applog`, `/maintenance`, `/ai` and `/health`.
+- A Docker CLI with the Compose plugin is included so the Docker Toolkit can
+  use a mounted `/var/run/docker.sock` to manage host containers, Compose
+  projects, volumes and networks.
 - The published catalog and plugin sources are in the separate
   [zerrkit_plugins](https://github.com/Zerrtika/zerrkit_plugins) repository.
 

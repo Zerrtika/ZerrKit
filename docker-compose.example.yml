@@ -19,5 +19,9 @@ services:
       # Persist the SQLite database, service logs and app logs across rebuilds.
       - ./runtime:/app/runtime
       - ./logs:/app/logs
+      # Docker Toolkit: manage the host daemon through its socket. Mounting the
+      # socket grants root-equivalent host access — enable authentication in
+      # Settings and keep this port on a trusted network.
+      - /var/run/docker.sock:/var/run/docker.sock
       # Optional: mount a host plugins/ directory to keep installed plugins.
       # - ./plugins:/app/plugins

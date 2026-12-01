@@ -82,6 +82,8 @@ source with OCI metadata labels. The image uses `docker_entrypoint.py` as its
 defaults to `--host 0.0.0.0` and forwards extra arguments as server flags. TUI
 and GUI flags are rejected with a clear error. The container binds `0.0.0.0`
 internally and must be published to the host loopback because auth is off by default.
+The image ships a Docker CLI; mounting `/var/run/docker.sock` lets the Docker
+Toolkit manage the host daemon (root-equivalent access, so enable auth first).
 See `DOCKER_HUB_README.md` for run/compose examples and volumes. After a version
 push, the agent rebuilds and republishes the image (see `AGENTS.md`).
 

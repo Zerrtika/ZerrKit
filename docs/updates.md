@@ -114,7 +114,10 @@ Absolute URLs must use HTTPS with host `github.com`, `raw.githubusercontent.com`
 3. On an update, a running service is stopped, the old plugin is uninstalled,
    the new archive is installed, and saved `config` / `enabled` state is
    restored when the new manifest accepts it. A config schema change leaves the
-   plugin disabled with a warning.
+   plugin disabled with a warning. If re-enabling fails only because a host
+   requirement check fails transiently (for example a CLI outside a minimal
+   PATH), the saved enabled state is still restored and the check is logged;
+   requirements remain enforced before a service starts.
 4. Built-in plugins cannot be replaced from the marketplace.
 
 Related endpoints: `GET /plugins/marketplace`, `GET /api/version`,
