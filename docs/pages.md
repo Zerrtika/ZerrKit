@@ -121,7 +121,7 @@ the path stays inside the plugin folder.
 ## DDNS Toolkit
 
 **DDNS Toolkit** (`ddns_toolkit`) is a cross-platform dashboard plugin with two
-navigable pages in one sidebar dropdown (`/ddns` endpoints and `/ddns/settings`)
+navigable pages in one sidebar dropdown (`/ddns/endpoints` endpoints and `/ddns/settings`)
 plus two JSON pages (`/api/ddns` actions, `/api/ddns/status` widget snapshot).
 `pages.py` loads its sibling `ddns_core.py` with importlib (the plugin folder is
 not on `sys.path` when the core loads `pages.py`), which owns state validation,

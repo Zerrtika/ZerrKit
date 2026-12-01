@@ -195,7 +195,7 @@ plugin must be installed and enabled first.
 
 A cross-platform dashboard plugin (`type: widget`, `port: 0`, no launcher,
 empty platform launchers) that manages dynamic-DNS endpoints. It declares the
-`home_widgets` hook and four pages (`/ddns`, `/ddns/settings`, `/api/ddns`,
+`home_widgets` hook and four pages (`/ddns/endpoints`, `/ddns/settings`, `/api/ddns`,
 `/api/ddns/status`). `pages.py` loads its sibling `ddns_core.py` through importlib.
 
 - **Endpoints**: each has **Domain**, **Address**, **TTL** and a **DNS resolver**

@@ -10,6 +10,11 @@ optional authentication is enabled, `_auth_guard` runs before every route:
 pages redirect to `/auth/login?next=…`, while `/api/*` and JSON requests return
 `401`. `/health`, `/static/*`, `/auth/login` and `/auth/logout` stay public.
 
+An unknown path returns a themed HTML 404 page (`templates/not_found.html`
+inside the normal page shell) when the client accepts `text/html`; API and
+non-browser requests keep the short plain-text `404 Not found` response. This
+also covers plugin pages whose plugin has been disabled or uninstalled.
+
 ## Pages
 
 | Method | Path | Purpose |
@@ -27,7 +32,7 @@ pages redirect to `/auth/login?next=…`, while `/api/*` and JSON requests retur
 | GET | `/scheduler` | Scheduler: job CRUD and task list (last run + result per job) |
 | GET | `/scheduler/new` | New scheduled job form |
 | GET | `/scheduler/<id>/edit` | Edit scheduled job form |
-| GET | `/ddns` | DDNS endpoint list and CRUD (DDNS Toolkit plugin, when enabled) |
+| GET | `/ddns/endpoints` | DDNS endpoint list and CRUD (DDNS Toolkit plugin, when enabled) |
 | GET | `/ddns/settings` | DDNS sync interval and environment variables (DDNS Toolkit plugin, when enabled) |
 | GET | `/ai?provider=&sort=&dir=&refresh=1` | AI Manager: saved keys and sortable model catalogue |
 | GET | `/resources` | System/app/per-plugin usage (System Monitor plugin) |

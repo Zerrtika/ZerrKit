@@ -31,7 +31,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from sanic import Sanic
-from sanic.exceptions import PayloadTooLarge
+from sanic.exceptions import NotFound, PayloadTooLarge
 from sanic.response import HTTPResponse, redirect as redirect_response
 
 try:
@@ -591,6 +591,25 @@ def _render_page(
     for token, value in values.items():
         shell = shell.replace(token, value)
     return _with_nonce(_render_hooks(shell, query))
+
+
+def _not_found_page(query: dict[str, list[str]]) -> HTTPResponse:
+    """Render a themed 404 for browser navigation; keep APIs plain-text."""
+    try:
+        page = _render_page(
+            TEMPLATES / "not_found.html", {}, active="", query=query,
+        )
+    except Exception:
+        logger.exception("Failed to render the 404 page")
+        return _not_found()
+    return _response(page.encode("utf-8"), "text/html; charset=utf-8", status=404)
+
+
+def _not_found_for(request) -> HTTPResponse:
+    """Themed 404 for browser navigation, plain text for APIs and other clients."""
+    if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+        return _not_found_page(_query(request))
+    return _not_found()
 
 
 # --- widgets -------------------------------------------------------------------
@@ -2480,7 +2499,7 @@ async def plugin_page(request, catchall):
     pages = await _work(plugins.plugin_pages)
     page = next((item for item in pages if item["path"] == path), None)
     if page is None:
-        return _not_found()
+        return _not_found_for(request)
     return await _work(_plugin_page_response, page, _query(request))
 
 
@@ -2525,6 +2544,12 @@ async def plugin_page_post(request, catchall):
     if page is None:
         return _not_found()
     return await _work(_plugin_post_response, page, _query(request), _form(request))
+
+
+@app.exception(NotFound)
+async def not_found(request, exception):
+    """Unmatched browser routes get the themed page; APIs stay plain text."""
+    return _not_found_for(request)
 
 
 # --- in-process server ---------------------------------------------------------
