@@ -1,0 +1,63 @@
+# ZerrKit with PostgreSQL storage and a Valkey shared cache.
+#
+# The default compose example uses SQLite and no cache. This one shows the
+# optional backends selected with ZKIT_DB_* and ZKIT_CACHE_* environment vars.
+# Change the example passwords before exposing the stack beyond loopback.
+# The control panel has no authentication by default, so the port is published
+# on 127.0.0.1 only; enable login in Settings before changing that.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zerrkit
+      POSTGRES_USER: zerrkit
+      POSTGRES_PASSWORD: zerrkit
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zerrkit -d zerrkit"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zerrkit:
+    image: zerrtika/zerrkit:0.0.3
+    container_name: zerrkit
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      ZKIT_DB_TYPE: postgres
+      ZKIT_DB_HOST: postgres
+      ZKIT_DB_PORT: "5432"
+      ZKIT_DB_NAME: zerrkit
+      ZKIT_DB_USER: zerrkit
+      ZKIT_DB_PASSWORD: zerrkit
+      ZKIT_CACHE_ENABLED: "1"
+      ZKIT_CACHE_URL: valkey://valkey:6379/0
+      ZKIT_CACHE_TTL: "300"
+    volumes:
+      - ./runtime:/app/runtime
+      - ./logs:/app/logs
+
+volumes:
+  postgres-data:
+  valkey-data:

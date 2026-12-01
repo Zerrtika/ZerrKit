@@ -32,8 +32,9 @@ supported through the same Settings page and environment variables.
 - Console menu (TUI) and tkinter desktop GUI, both with start / stop / restart,
   update, set-IP and full-app restart actions (to apply code changes); optional
   Docker setup and a small POSIX fallback.
-- Single-file Windows executables built with `build.bat` (`Zerrkit.exe` for the
-  TUI/server, `ZerrkitGUI.exe` for the GUI).
+- Single-file executables: `build.bat` builds the Windows TUI/server and GUI;
+  `build_gui.py` builds the GUI on Windows, macOS and Linux, and a release
+  workflow publishes all three GUI binaries with each tagged release.
 
 ## Available plugins
 
@@ -76,8 +77,10 @@ authentication until you enable it in Settings**.
 ### Via executable
 
 1. On Windows, run `build.bat` to create `dist\Zerrkit.exe` and
-   `dist\ZerrkitGUI.exe`, each with a Desktop shortcut. PyInstaller is installed
-   automatically and is build-only (not a runtime dependency).
+   `dist\ZerrkitGUI.exe`, each with a Desktop shortcut. On any host,
+   `python build_gui.py` builds just `ZerrkitGUI` (PyInstaller is build-only).
+   Tagged releases publish `ZerrkitGUI-0.0.3-windows.exe`,
+   `ZerrkitGUI-0.0.3-macos` and `ZerrkitGUI-0.0.3-linux`.
 2. `Zerrkit.exe` opens the TUI; `Zerrkit.exe --server --port 8765` runs only the
    HTTP server, `--gui` opens the GUI; `ZerrkitGUI.exe` opens the GUI directly.
    The GUI exe is windowed, so no console window appears.
@@ -88,7 +91,10 @@ authentication until you enable it in Settings**.
 ### Docker
 
 1. Run `docker compose -f docker-compose.example.yml up --build` (or build the
-   provided `Dockerfile` yourself).
+   provided `Dockerfile` yourself). For the optional backends use
+   `docker compose -f docker-compose.valkey-postgres.example.yml up`; that
+   stack runs PostgreSQL and Valkey and selects them with `ZKIT_DB_*` /
+   `ZKIT_CACHE_*` variables. Change the example passwords before using it.
 2. The app binds `0.0.0.0` inside the container so Docker can publish the port;
    Compose maps it to the **host's loopback only** and mounts `runtime/` and
    `logs/` for persistence.

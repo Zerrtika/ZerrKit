@@ -1,0 +1,95 @@
+name: Release GUI binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.0.3)'
+        required: true
+        default: 'v0.0.3'
+
+permissions:
+  contents: write
+
+env:
+  VERSION: '0.0.3'
+
+jobs:
+  gui:
+    name: Build ${{ matrix.name }} GUI
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+          - os: ubuntu-latest
+            name: linux
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Tk headers on Linux
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt "pyinstaller>=6,<7"
+
+      - name: Build GUI binary
+        run: python build_gui.py
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-${{ matrix.name }}
+          path: dist/ZerrkitGUI*
+          if-no-files-found: error
+
+  release:
+    name: Publish v0.0.3 release
+    needs: gui
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Stage release assets
+        run: |
+          mkdir -p assets
+          cp "artifacts/gui-windows/ZerrkitGUI.exe" "assets/ZerrkitGUI-${VERSION}-windows.exe"
+          cp "artifacts/gui-macos/ZerrkitGUI" "assets/ZerrkitGUI-${VERSION}-macos"
+          cp "artifacts/gui-linux/ZerrkitGUI" "assets/ZerrkitGUI-${VERSION}-linux"
+          ls -l assets
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ZerrKit 0.0.3
+          body: |
+            GUI binaries for Windows, macOS and Linux (version 0.0.3).
+
+            The panel also runs as a web server: `python control_panel/app.py`.
+            On a host it binds to 127.0.0.1 and has no authentication until you
+            enable it in Settings. Docker images are published separately as
+            `zerrtika/zerrkit:0.0.3` and `latest`.
+          files: assets/*
+          generate_release_notes: true
