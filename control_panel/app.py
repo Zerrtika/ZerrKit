@@ -18,10 +18,12 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import signal
 import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -96,7 +98,45 @@ for _name in tuple(logging.root.manager.loggerDict):
     if _name == "sanic" or _name.startswith("sanic."):
         logging.getLogger(_name).setLevel(logging.ERROR)
 
-_SECURE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+_SECURE_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
+# Per-request CSP nonce. asyncio.to_thread copies contextvars, so page builders
+# running in worker threads can safely read the same nonce.
+_CSP_NONCE: ContextVar[str] = ContextVar("zbc_csp_nonce", default="")
+_INLINE_SCRIPT_RE = re.compile(r"<script(?![^>]*\bnonce=)(?![^>]*\bsrc=)([^>]*)>")
+
+
+def _content_security_policy(nonce: str) -> str:
+    return (
+        "default-src 'self'; base-uri 'self'; object-src 'none'; "
+        "frame-ancestors 'none'; form-action 'self'; "
+        f"script-src 'self' 'nonce-{nonce}'; "
+        "script-src-attr 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self' data:; connect-src 'self'"
+    )
+
+
+def _with_nonce(page: str) -> str:
+    nonce = _CSP_NONCE.get()
+    if not nonce:
+        return page
+    safe = html.escape(nonce, quote=True)
+    return _INLINE_SCRIPT_RE.sub(lambda match: f'<script nonce="{safe}"{match.group(1)}>', page)
+
+
+def _apply_cors(response: HTTPResponse, origin: str) -> None:
+    response.headers["Access-Control-Allow-Origin"] = origin
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    response.headers["Access-Control-Max-Age"] = "600"
+    vary = response.headers.get("Vary", "")
+    response.headers["Vary"] = "Origin" if not vary else f"{vary}, Origin"
 
 
 def _response(
@@ -545,7 +585,7 @@ def _render_page(
     }
     for token, value in values.items():
         shell = shell.replace(token, value)
-    return _render_hooks(shell, query)
+    return _with_nonce(_render_hooks(shell, query))
 
 
 # --- widgets -------------------------------------------------------------------
@@ -1325,6 +1365,28 @@ async def _log_request(request):
 
 
 @app.middleware("request")
+async def _security_context(request):
+    nonce = secrets.token_urlsafe(18)
+    request.ctx.csp_nonce = nonce
+    _CSP_NONCE.set(nonce)
+    return None
+
+
+@app.middleware("request")
+async def _cors_preflight(request):
+    if request.method != "OPTIONS":
+        return None
+    if not await _work(settings.cors_enabled):
+        return None
+    origin = request.headers.get("origin", "")
+    if origin not in await _work(settings.cors_origins):
+        return None
+    response = _response(b"", "text/plain", status=204)
+    _apply_cors(response, origin)
+    return response
+
+
+@app.middleware("request")
 async def _auth_guard(request):
     """Guard every route when optional authentication is enabled."""
     if not await _work(auth.enabled):
@@ -1344,6 +1406,18 @@ async def _auth_guard(request):
     if request.query_string:
         target += "?" + request.query_string
     return _redirect("/auth/login?next=" + quote(target, safe=""))
+
+
+@app.middleware("response")
+async def _security_response(request, response):
+    nonce = getattr(request.ctx, "csp_nonce", "") or _CSP_NONCE.get()
+    if nonce:
+        response.headers["Content-Security-Policy"] = _content_security_policy(nonce)
+    if await _work(settings.cors_enabled):
+        origin = request.headers.get("origin", "")
+        if origin in await _work(settings.cors_origins):
+            _apply_cors(response, origin)
+    return response
 
 
 @app.exception(PayloadTooLarge)
@@ -1619,7 +1693,7 @@ def _safe_next(value: str) -> str:
 
 def _render_login(query: dict[str, list[str]], next_url: str) -> str:
     template = _cached_text(str((TEMPLATES / "login.html").resolve()))
-    return (
+    return _with_nonce(
         template
         .replace("{{NOTICE}}", _notice(query))
         .replace("{{NEXT}}", html.escape(next_url, quote=True))
@@ -1630,6 +1704,12 @@ def _render_login(query: dict[str, list[str]], next_url: str) -> str:
 def _save_auth(form: dict[str, list[str]]) -> HTTPResponse:
     raw = _field(form, "enabled").strip().lower()
     enabled = raw in {"1", "true", "yes", "on"}
+    duration_raw = _field(form, "session")
+    if duration_raw:
+        try:
+            auth.set_session_duration(int(duration_raw))
+        except (ValueError, TypeError) as exc:
+            return _flash(False, str(exc), "/settings")
     if not enabled:
         auth.disable()
         logger.warning("Authentication disabled")
@@ -1659,6 +1739,22 @@ def _save_cache(form: dict[str, list[str]]) -> HTTPResponse:
         message = f"Cache saved; connected to {state['backend']}."
     else:
         message = "Cache saved; Redis/Valkey unavailable, using in-memory cache."
+    return _flash(True, message, "/settings")
+
+
+def _save_cors(form: dict[str, list[str]]) -> HTTPResponse:
+    raw = _field(form, "enabled").strip().lower()
+    enabled = raw in {"1", "true", "yes", "on"}
+    try:
+        origins = settings.set_cors(enabled, _field(form, "origins"))
+    except ValueError as exc:
+        logger.warning("CORS settings rejected: {}", exc)
+        return _flash(False, str(exc), "/settings")
+    message = (
+        f"CORS enabled for {len(origins)} origin(s)." if enabled
+        else "CORS disabled; no cross-origin requests are allowed."
+    )
+    logger.info("{}", message)
     return _flash(True, message, "/settings")
 
 
@@ -1815,6 +1911,16 @@ async def settings_page(request):
             if cache_state["enabled"] else
             '<option value="1">Enabled</option><option value="0" selected>Disabled</option>'
         )
+        session_options = "\n".join(
+            f'          <option value="{seconds}"'
+            f'{" selected" if seconds == auth_state["session_seconds"] else ""}>{label}</option>'
+            for label, seconds in auth.SESSION_OPTIONS
+        )
+        cors_options = (
+            '<option value="1" selected>Enabled</option><option value="0">Disabled</option>'
+            if settings.cors_enabled() else
+            '<option value="1">Enabled</option><option value="0" selected>Disabled</option>'
+        )
         disable_form = (
             '<form method="post" action="/settings/auth/disable">'
             '<button type="submit" class="btn btn-sm btn-outline btn-error w-fit">'
@@ -1824,8 +1930,8 @@ async def settings_page(request):
         auth_warning = (
             "Authentication is enabled — this panel is protected by a login."
             if auth_state["enabled"] else
-            "No authentication: binding to a non-loopback IP exposes this panel to the network. "
-            "Enable authentication below before exposing it."
+            "No authentication: binding to a non-loopback address or domain exposes "
+            "this panel to the network. Enable authentication below before exposing it."
         )
         cache_backend = html.escape(str(cache_state["backend"]))
         if not cache_state["reachable"]:
@@ -1846,6 +1952,9 @@ async def settings_page(request):
                 "{{AUTH_USERNAME}}": html.escape(str(auth_state["username"]), quote=True),
                 "{{DISABLE_AUTH_FORM}}": disable_form,
                 "{{AUTH_WARNING}}": html.escape(auth_warning),
+                "{{SESSION_OPTIONS}}": session_options,
+                "{{CORS_OPTIONS}}": cors_options,
+                "{{CORS_ORIGINS}}": html.escape(", ".join(settings.cors_origins()), quote=True),
                 "{{CACHE_STATUS}}": cache_backend,
                 "{{CACHE_OPTIONS}}": cache_options,
                 "{{CACHE_URL}}": html.escape(str(cache_state["url"]), quote=True),
@@ -2162,6 +2271,11 @@ async def disable_auth(request):
 @app.post("/settings/cache")
 async def save_cache(request):
     return await _work(_save_cache, _form(request))
+
+
+@app.post("/settings/cors")
+async def save_cors(request):
+    return await _work(_save_cors, _form(request))
 
 
 @app.post("/settings/bind-host")

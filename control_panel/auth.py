@@ -33,9 +33,19 @@ ENABLED_KEY = "auth_enabled"
 USERNAME_KEY = "auth_username"
 PASSWORD_KEY = "auth_password_hash"
 SECRET_KEY = "auth_secret"
+SESSION_SECONDS_KEY = "auth_session_seconds"
 SESSION_COOKIE = "zkit_session"
 
 SESSION_SECONDS = 12 * 60 * 60
+# (label, seconds) pairs exposed on the Settings page.
+SESSION_OPTIONS = (
+    ("12h", 12 * 60 * 60),
+    ("24h", 24 * 60 * 60),
+    ("3d", 3 * 24 * 60 * 60),
+    ("7d", 7 * 24 * 60 * 60),
+    ("14d", 14 * 24 * 60 * 60),
+    ("31d", 31 * 24 * 60 * 60),
+)
 HASH_ALGORITHM = "pbkdf2_sha256"
 ITERATIONS = 200_000
 MIN_PASSWORD_LENGTH = 8
@@ -68,7 +78,27 @@ def username() -> str:
 
 
 def status() -> dict[str, Any]:
-    return {"enabled": enabled(), "username": username()}
+    return {
+        "enabled": enabled(), "username": username(),
+        "session_seconds": session_seconds(),
+    }
+
+
+def session_seconds() -> int:
+    """Saved session lifetime; existing tokens keep their original expiry."""
+    try:
+        value = int(db.get_setting(SESSION_SECONDS_KEY, str(SESSION_SECONDS)) or SESSION_SECONDS)
+    except (TypeError, ValueError):
+        return SESSION_SECONDS
+    return value if value in {seconds for _, seconds in SESSION_OPTIONS} else SESSION_SECONDS
+
+
+def set_session_duration(seconds: int) -> int:
+    value = int(seconds)
+    if value not in {option for _, option in SESSION_OPTIONS}:
+        raise ValueError("Choose one of the listed session durations.")
+    db.set_setting(SESSION_SECONDS_KEY, str(value))
+    return value
 
 
 def _secret() -> str:
@@ -143,7 +173,7 @@ def _unb64(text: str) -> bytes:
 def issue_session(user: str) -> str:
     """Create a signed, expiring cookie value for the authenticated user."""
     payload = json.dumps(
-        {"u": str(user), "exp": int(time.time()) + SESSION_SECONDS},
+        {"u": str(user), "exp": int(time.time()) + session_seconds()},
         separators=(",", ":"),
     ).encode("utf-8")
     body = _b64(payload)

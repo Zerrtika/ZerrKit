@@ -14,14 +14,15 @@ import re
 import subprocess
 import time
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 try:
-    from . import cache, host
+    from . import cache, host, http_client
     from .paths import app_root, resource_root
 except ImportError:  # when control_panel/ is on sys.path
     import cache
     import host
+    import http_client
     from paths import app_root, resource_root
 
 ROOT = app_root()
@@ -72,7 +73,7 @@ def _fetch_json(url: str) -> dict[str, Any]:
             "User-Agent": f"ZerrKit-Control-Panel/{current_version()}",
         },
     )
-    with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+    with http_client.urlopen(request, REQUEST_TIMEOUT) as response:
         raw = response.read(MAX_RESPONSE_BYTES + 1)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError("Update response is too large.")

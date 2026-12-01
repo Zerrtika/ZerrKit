@@ -1,4 +1,4 @@
 {
-  "version": "0.0.3",
-  "notes": "Optional login, Redis/Valkey cache, PostgreSQL/MySQL storage, grouped navigation and DDNS toolkit updates."
+  "version": "0.0.4",
+  "notes": "Domain binding, strict CORS, nonce-based CSP and selectable session durations."
 }

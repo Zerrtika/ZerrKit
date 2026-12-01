@@ -17,13 +17,14 @@ from datetime import datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 try:
-    from . import cache, db
+    from . import cache, db, http_client
 except ImportError:  # when control_panel/ is on sys.path
     import cache
     import db
+    import http_client
 
 OPENROUTER = "openrouter"
 OPENAI_COMPATIBLE = "openai_compatible"
@@ -221,7 +222,7 @@ def _fetch(info: dict[str, Any], base_url: str, api_key: str) -> dict[str, Any]:
         headers["Authorization"] = "Bearer " + api_key
     request = Request(url, headers=headers, method="GET")
     try:
-        with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        with http_client.urlopen(request, REQUEST_TIMEOUT) as response:
             raw = response.read(8_000_000)
     except HTTPError as exc:
         return _result(

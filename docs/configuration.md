@@ -1,6 +1,6 @@
-# Authentication, caching and storage backends
+# Authentication, network exposure, caching and storage
 
-Three optional settings change how the panel protects itself, caches remote data
+These settings change how the panel is exposed and protected, caches remote data
 and stores state. All of them are local to this core app; plugin state is
 unchanged.
 
@@ -21,9 +21,11 @@ When enabled:
 - Unauthenticated page requests redirect to `/auth/login?next=…`; JSON requests
   (anything under `/api/` or with `Accept: application/json`) get `401` with
   `{"error": "Authentication required."}`.
-- Sessions expire after 12 hours. Saving new credentials rotates the signing
-  secret, which signs out every existing session immediately. The **Log out**
-  button in the navbar deletes the cookie.
+- The **Save session for** selector offers 12h, 24h, 3d, 7d, 14d and 31d. It
+  applies to new logins only; existing tokens keep the expiry they were signed
+  with. Saving credentials rotates the signing secret, which signs out every
+  existing session immediately. The **Log out** button in the navbar deletes
+  the cookie.
 - Five failed attempts from one IP within a minute are throttled with a short
   message on the login page. Failed logins are logged without the password.
 - `/health` deliberately stays public for container health checks and the
@@ -37,6 +39,30 @@ ask for a password.
 Security note: authentication is a convenience for a trusted network, not a
 substitute for keeping the panel local. Serve it through HTTPS if you enable it
 on a non-loopback address.
+
+## Bind address, CORS and response headers
+
+The **Bind address** setting accepts an IP address, `localhost` or a plain DNS
+hostname (for example `panel.example.com`); the hostname is resolved when the
+server starts. Changing it restarts the in-process server and redirects the
+browser to the new address. Loopback addresses keep the no-auth warning; any
+other bind target should be protected by authentication and HTTPS.
+
+**Cross-origin requests (CORS)** are disabled by default. When enabled, only
+exact origins from the comma-separated allowlist are accepted, such as
+`https://app.example.com` or `http://localhost:3000`. Wildcards, paths, queries
+and credentials in origins are rejected. Preflight `OPTIONS` requests are
+answered for allowed origins with `GET, POST, OPTIONS` and
+`Content-Type, Authorization`; browser cookie login across origins is not
+supported.
+
+Every response carries `Cache-Control: no-store`, `X-Content-Type-Options:
+nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. HTML pages
+also get a per-request Content-Security-Policy: scripts must be same-origin or
+carry a fresh nonce (injected into every inline `<script>`), while existing
+inline event attributes remain allowed through `script-src-attr 'unsafe-inline'`
+until plugins are refactored. Styles need `unsafe-inline` because the vendored
+Tailwind browser build injects them at runtime.
 
 ## Shared cache (optional, in-memory by default)
 

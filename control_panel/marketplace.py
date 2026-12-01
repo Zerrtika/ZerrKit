@@ -15,13 +15,14 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 try:
-    from . import cache, host, plugins, version
+    from . import cache, host, http_client, plugins, version
 except ImportError:  # when control_panel/ is on sys.path
     import cache
     import host
+    import http_client
     import plugins
     import version
 
@@ -65,7 +66,7 @@ def _fetch(url: str, limit: int, *, accept: str = "application/octet-stream") ->
         },
     )
     try:
-        with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        with http_client.urlopen(request, REQUEST_TIMEOUT) as response:
             data = response.read(limit + 1)
     except Exception as exc:
         raise MarketplaceError(f"Could not reach the plugin repository: {exc}") from exc

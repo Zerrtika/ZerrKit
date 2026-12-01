@@ -2,7 +2,11 @@
 
 Repository URLs live in `REPOSITORIES.md`. Both features use only the standard
 library, fixed HTTPS URLs, short timeouts and in-memory caches, so a network
-failure shows a warning instead of breaking the page.
+failure shows a warning instead of breaking the page. HTTPS fetches go through
+`control_panel/http_client.py`: on macOS it adds the system CA bundle
+(`/etc/ssl/cert.pem` or `SystemRootCertificates.keychain`) to the verifying
+context, which fixes `CERTIFICATE_VERIFY_FAILED` on Python builds without their
+own CA store. Certificate verification is never disabled.
 
 ## App version and updates
 

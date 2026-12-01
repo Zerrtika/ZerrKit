@@ -6,16 +6,17 @@
     <div class="grid gap-4 lg:grid-cols-2">
       <section class="card card-border bg-base-100">
         <div class="card-body gap-3">
-          <h3 class="card-title text-base">Expose IP</h3>
+          <h3 class="card-title text-base">Bind address</h3>
           <p class="text-sm text-base-content/60">
-            Choose the address the web server binds to. The default is <code>127.0.0.1</code>.
+            Choose the IP, <code>localhost</code> or a domain name the web server binds to.
+            The default is <code>127.0.0.1</code>. Names are resolved when the server starts.
           </p>
           <form method="post" action="/settings/bind-host" class="flex flex-wrap items-end gap-2">
             <label class="form-control w-full max-w-xs">
-              <span class="label-text">Bind IP</span>
-              <input id="bind-host" class="input input-sm w-full" type="text" name="bind_host" maxlength="45" required value="{{BIND_HOST}}">
+              <span class="label-text">Bind IP / domain</span>
+              <input id="bind-host" class="input input-sm w-full" type="text" name="bind_host" maxlength="253" required value="{{BIND_HOST}}">
             </label>
-            <button type="submit" class="btn btn-sm btn-primary">Save bind IP</button>
+            <button type="submit" class="btn btn-sm btn-primary">Save bind address</button>
           </form>
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs text-base-content/60">Fill with detected address:</span>
@@ -23,13 +24,13 @@
             <button type="button" class="btn btn-sm btn-outline" {{TAILSCALE_ATTRS}}>Tailscale IP</button>
           </div>
           <p class="text-xs text-base-content/60">
-            Buttons fill the Bind IP field only. Saving a new address restarts the web
-            server automatically and reopens this page at the new address.
+            Buttons fill the bind address field only. Saving a new address restarts
+            the web server automatically and reopens this page at the new address.
             Unavailable addresses are disabled.
           </p>
           <p class="text-sm text-warning">{{AUTH_WARNING}}</p>
           <p class="text-xs text-base-content/60">
-            The TUI menu (option 5) can set the bind IP too.
+            The TUI menu (option 5) can set the bind address too.
           </p>
         </div>
       </section>
@@ -56,12 +57,44 @@
               <input class="input input-sm w-full" type="password" name="password"
                      minlength="8" maxlength="256">
             </label>
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Save session for</span>
+              <select class="select select-sm w-full" name="session">{{SESSION_OPTIONS}}</select>
+            </label>
             <button type="submit" class="btn btn-sm btn-primary w-fit">Save authentication</button>
           </form>
           {{DISABLE_AUTH_FORM}}
           <p class="text-xs text-base-content/60">
             Passwords are stored as PBKDF2 hashes. Saving credentials signs out all
-            current sessions; sessions expire after 12 hours. /health stays public.
+            current sessions. The session duration applies to new logins only —
+            existing sessions keep their original expiry. <code>/health</code> stays public.
+          </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Cross-origin requests (CORS)</h3>
+          <p class="text-sm text-base-content/60">
+            Disabled by default. When enabled, only the exact origins listed below may
+            call this panel from a browser; preflight requests are answered for them.
+          </p>
+          <form method="post" action="/settings/cors" class="flex flex-col gap-2">
+            <label class="form-control w-full max-w-xs">
+              <span class="label-text">Enabled</span>
+              <select class="select select-sm w-full" name="enabled">{{CORS_OPTIONS}}</select>
+            </label>
+            <label class="form-control w-full">
+              <span class="label-text">Allowed origins (comma-separated, e.g. https://app.example.com)</span>
+              <input class="input input-sm w-full" type="text" name="origins"
+                     value="{{CORS_ORIGINS}}" maxlength="1000">
+            </label>
+            <button type="submit" class="btn btn-sm btn-primary w-fit">Save CORS settings</button>
+          </form>
+          <p class="text-xs text-base-content/60">
+            Wildcards and paths are not accepted. Cross-origin cookie login is not
+            supported, so callers should use a local session. Enable authentication
+            before allowing browser origins from another site.
           </p>
         </div>
       </section>

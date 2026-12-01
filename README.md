@@ -26,8 +26,10 @@ supported through the same Settings page and environment variables.
   adds `/resources`, `/processes` and the CPU/RAM navbar badge.
 - Core tooling: AI Manager, an app log viewer, settings and a maintenance page
   that checks this repository for updates.
-- Optional login/session authentication, an in-memory or Redis/Valkey cache for
-  remote lookups, and SQLite/PostgreSQL/MySQL storage (see
+- Optional login/session authentication with selectable session duration,
+  exact-origin CORS and nonce-based CSP, an in-memory or Redis/Valkey cache for
+  remote lookups, and SQLite/PostgreSQL/MySQL storage. The bind address accepts
+  an IP, `localhost` or a DNS hostname (see
   [`docs/configuration.md`](docs/configuration.md)).
 - Console menu (TUI) and tkinter desktop GUI, both with start / stop / restart,
   update, set-IP and full-app restart actions (to apply code changes); optional

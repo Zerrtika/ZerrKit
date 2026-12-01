@@ -12,6 +12,7 @@
 | `control_panel/db.py` | SQLite/PostgreSQL/MySQL schema, short-lived connections, portable upserts |
 | `control_panel/auth.py` | Optional login: PBKDF2 hashes, signed session cookies, failed-login throttle |
 | `control_panel/cache.py` | Shared TTL cache: in-memory default, optional Redis/Valkey backend |
+| `control_panel/http_client.py` | Verifying HTTPS helper; adds macOS system CAs for update/marketplace/AI fetches |
 | `control_panel/settings.py` | Bind IP and sidebar default state |
 | `control_panel/host.py` | Single source of OS detection (`windows`, `linux`, `macos`) |
 | `control_panel/logging_setup.py` | loguru sinks: one `logs/` file per session, console only when verbose |
@@ -33,10 +34,13 @@ that split.
 1. Sanic routes core paths first (`@app.get` / `@app.post` in `app.py`). Handlers
    are `async`, but DB/process/template work is delegated with `asyncio.to_thread`
    so the event loop stays responsive. Core routes always win over plugin paths.
-2. When authentication is enabled (off by default), the `_auth_guard` request
-   middleware verifies the signed `zkit_session` cookie before any route runs.
-   Pages redirect to `/auth/login`; `/api/*` and JSON requests get `401`.
-   `/health`, `/static/*` and the two auth routes stay public.
+2. `_security_context` creates a per-request CSP nonce; `_cors_preflight`
+   answers allowed `OPTIONS` requests. When authentication is enabled (off by
+   default), `_auth_guard` verifies the signed `zkit_session` cookie before any
+   route runs. Pages redirect to `/auth/login`; `/api/*` and JSON requests get
+   `401`. `/health`, `/static/*` and the two auth routes stay public. A response
+   middleware adds the nonce-based CSP plus hardening headers and allowed CORS
+   headers.
 3. Unknown GET paths fall through to a catch-all route, which checks
    `plugins.plugin_pages()` and dispatches a match to the plugin's `pages.py`.
 4. `_render_page()` renders a template into `templates/page.html`, fills the
@@ -116,7 +120,8 @@ backend is chosen once at startup; switching it does not migrate data.
 
 - `settings`: key/value rows. Known keys: `bind_host`, `sidebar_open`,
   `auth_enabled`, `auth_username`, `auth_password_hash`, `auth_secret`,
-  `cache_enabled`, `cache_url`, `cache_ttl`. Legacy
+  `auth_session_seconds`, `cors_enabled`, `cors_origins`, `cache_enabled`,
+  `cache_url`, `cache_ttl`. Legacy
   `<plugin_key>_seeded` rows are removed by `db.init_db()`.
 - `ai_keys`: one row per AI provider (`provider`, `api_key`, `base_url`,
   `updated_at`). Keys are plain text in this local DB; `ai.py` masks them for

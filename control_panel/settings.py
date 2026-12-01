@@ -10,6 +10,7 @@ import ipaddress
 import re
 import socket
 import subprocess
+from urllib.parse import urlparse
 
 try:
     from . import db, host
@@ -19,9 +20,16 @@ except ImportError:  # when control_panel/ is on sys.path
 
 BIND_HOST_KEY = "bind_host"
 SIDEBAR_OPEN_KEY = "sidebar_open"
+CORS_ENABLED_KEY = "cors_enabled"
+CORS_ORIGINS_KEY = "cors_origins"
 DEFAULT_BIND_HOST = "127.0.0.1"
 # Tailscale's default CGNAT range; also used by other mesh VPNs.
 TAILSCALE_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+# DNS hostname with at least one dot; no scheme, path, port or wildcard.
+DOMAIN_RE = re.compile(
+    r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
 
 
 def bind_host() -> str:
@@ -41,16 +49,19 @@ def is_loopback(host: str) -> bool:
 
 
 def validate_bind_host(value: str) -> str:
-    """Accept an IP address or ``localhost``; reject anything else."""
-    text = value.strip()
+    """Accept an IP address, ``localhost`` or a plain DNS hostname."""
+    text = value.strip().rstrip(".")
     if not text:
-        raise ValueError("Enter an IP address or 'localhost'.")
+        raise ValueError("Enter an IP address, 'localhost' or a domain name.")
     if text.lower() == "localhost":
         return "localhost"
     try:
         return str(ipaddress.ip_address(text))
-    except ValueError as exc:
-        raise ValueError("Enter a valid IP address (or 'localhost').") from exc
+    except ValueError:
+        pass
+    if not DOMAIN_RE.match(text) or any(char in text for char in "/:@ \t"):
+        raise ValueError("Enter a valid IP address, 'localhost' or domain name.")
+    return text.lower()
 
 
 def set_bind_host(value: str) -> str:
@@ -71,6 +82,57 @@ def set_sidebar_open(open_by_default: bool) -> bool:
     value = bool(open_by_default)
     db.set_setting(SIDEBAR_OPEN_KEY, "1" if value else "0")
     return value
+
+
+def cors_enabled() -> bool:
+    value = str(db.get_setting(CORS_ENABLED_KEY, "0") or "0").strip().lower()
+    return value in {"1", "true", "yes", "on"}
+
+
+def _normalize_origin(text: str) -> str:
+    origin = text.strip().rstrip("/")
+    parsed = urlparse(origin)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"Invalid origin {text!r}; use https://host[:port].")
+    if parsed.path or parsed.query or parsed.fragment:
+        raise ValueError(f"Origins must not include a path or query: {text!r}.")
+    if parsed.username or parsed.password:
+        raise ValueError(f"Origins must not include credentials: {text!r}.")
+    try:
+        parsed.port  # validates a bad port without using it
+    except ValueError as exc:
+        raise ValueError(f"Invalid port in origin {text!r}.") from exc
+    if not parsed.hostname:
+        raise ValueError(f"Invalid origin {text!r}.")
+    return f"{parsed.scheme}://{parsed.netloc.lower()}"
+
+
+def cors_origins() -> list[str]:
+    raw = str(db.get_setting(CORS_ORIGINS_KEY, "") or "")
+    origins: list[str] = []
+    for part in raw.replace("\n", ",").split(","):
+        try:
+            normalized = _normalize_origin(part) if part.strip() else ""
+        except ValueError:
+            normalized = ""
+        if normalized and normalized not in origins:
+            origins.append(normalized)
+    return origins
+
+
+def set_cors(enabled: bool, origins_text: str) -> list[str]:
+    """Validate and store the CORS toggle and strict origin allowlist."""
+    normalized: list[str] = []
+    for part in str(origins_text or "").replace("\n", ",").split(","):
+        if part.strip():
+            item = _normalize_origin(part)
+            if item not in normalized:
+                normalized.append(item)
+    if enabled and not normalized:
+        raise ValueError("Add at least one allowed origin when CORS is enabled.")
+    db.set_setting(CORS_ENABLED_KEY, "1" if enabled else "0")
+    db.set_setting(CORS_ORIGINS_KEY, ", ".join(normalized))
+    return normalized
 
 
 def _local_addresses() -> list[ipaddress.IPv4Address]:
