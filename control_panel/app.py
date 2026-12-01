@@ -458,14 +458,19 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
         [group_item(group, pages) for group, pages in grouped.items()]
         + ["          {{HOOK:toolkits}}"]
     )
-    toolkits_menu = dropdown(
-        "Toolkits", chip, toolkit_children,
-        opened=any(
-            page_marker(page) == active
-            for pages in grouped.values() for page in pages
-        ),
-        data_attr=' data-toolkits-menu',
-    )
+    # An empty dropdown is noise: show it only when a plugin group or an enabled
+    # toolkits hook can actually contribute items.
+    if grouped or plugins.plugin_hooks("toolkits"):
+        toolkits_menu = dropdown(
+            "Toolkits", chip, toolkit_children,
+            opened=any(
+                page_marker(page) == active
+                for pages in grouped.values() for page in pages
+            ),
+            data_attr=' data-toolkits-menu',
+        )
+    else:
+        toolkits_menu = ""
 
     maintenance_menu = dropdown(
         "Maintenance", wrench,
@@ -1336,8 +1341,10 @@ def _render_marketplace_items(items: list[dict[str, Any]]) -> str:
                 + html.escape(installed_version)
                 + "</span>"
             )
-        if item.get("compatible") is False:
+        incompatible = item.get("compatible") is False
+        if incompatible:
             badges.append('<span class="badge badge-error">Incompatible host</span>')
+        disabled = ' disabled title="Not compatible with this host"' if incompatible else ""
         action = "Update" if item.get("update_available") else (
             "Reinstall" if item.get("installed") else "Install"
         )
@@ -1349,7 +1356,7 @@ def _render_marketplace_items(items: list[dict[str, Any]]) -> str:
           <div class="card-actions justify-end">
             <form method="post" action="/plugins/marketplace/install">
               <input type="hidden" name="key" value="{key}">
-              <button type="submit" class="btn btn-sm btn-primary">{action}</button>
+              <button type="submit" class="btn btn-sm btn-primary"{disabled}>{action}</button>
             </form>
           </div>
         </div>

@@ -8,7 +8,7 @@ There is **no authentication until you enable it in Settings** — it binds to
 `127.0.0.1` by default. PostgreSQL/MySQL and an optional Redis/Valkey cache are
 supported through the same Settings page and environment variables.
 
-![ZerrKit homepage with enabled plugin widgets and the sidebar](docs/images/homepage.png)
+![ZerrKit homepage with enabled plugin widgets and the grouped sidebar](docs/images/homepage.png)
 
 ## Features
 
@@ -16,13 +16,14 @@ supported through the same Settings page and environment variables.
   capabilities from the built-in marketplace with a **one-click Install**, or
   upload a `.zip` at `/plugins/install`. Enable, disable, configure and
   uninstall plugins at any time.
-- Host OS detection and PATH requirement checks; only compatible plugins can be
+- Host OS detection and PATH requirement checks; declared platforms are
+  authoritative for every plugin type, so only compatible plugins can be
   installed or enabled.
 - Homepage widgets with live service status and Start / Restart / Stop, details
   and on-demand service logs.
 - Plugin-contributed pages with nested groups under the sidebar's Toolkits
-  dropdown (plugins can add items via the `toolkits` hook) and template hooks;
-  System Monitor
+  dropdown (plugins can add items via the `toolkits` hook; the dropdown is
+  hidden when neither contributes anything) and template hooks; System Monitor
   adds `/resources`, `/processes` and the CPU/RAM navbar badge.
 - Core tooling: AI Manager, an app log viewer, settings and a maintenance page
   that checks this repository for updates.
@@ -37,6 +38,15 @@ supported through the same Settings page and environment variables.
 - Single-file executables: `build.bat` builds the Windows TUI/server and GUI;
   `build_gui.py` builds the GUI on Windows, macOS and Linux, and a release
   workflow publishes all three GUI binaries with each tagged release.
+
+## Screenshots
+
+| View | View |
+| --- | --- |
+| <img src="docs/images/homepage.png" width="480" alt="Homepage widgets and grouped sidebar"> Homepage | <img src="docs/images/plugins.png" width="480" alt="Installed plugin cards"> Plugins |
+| <img src="docs/images/marketplace.png" width="480" alt="Plugin marketplace"> Marketplace | <img src="docs/images/settings.png" width="480" alt="Settings page"> Settings |
+| <img src="docs/images/ddns-settings.png" width="480" alt="DDNS Toolkit settings"> DDNS Toolkit | <img src="docs/images/docker-containers.png" width="480" alt="Docker containers"> Docker Toolkit |
+| <img src="docs/images/maintenance.png" width="480" alt="Maintenance page"> Maintenance | <img src="docs/images/login.png" width="480" alt="Sign-in page"> Sign-in |
 
 ## Available plugins
 

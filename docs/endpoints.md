@@ -16,7 +16,7 @@ pages redirect to `/auth/login?next=…`, while `/api/*` and JSON requests retur
 | --- | --- | --- |
 | GET | `/` | Homepage widgets for enabled service plugins |
 | GET | `/plugins` | Installed plugin cards and actions |
-| GET | `/plugins/marketplace?refresh=1` | Plugin catalog with installed versions and Install / Update actions |
+| GET | `/plugins/marketplace?refresh=1` | Plugin catalog with installed versions and Install / Update actions (incompatible entries are badged with a disabled button) |
 | GET | `/plugins/install` | Zip upload form and format guide |
 | GET | `/plugins/sample.zip` | Downloadable example plugin archive |
 | GET | `/plugins/<key>/configure` | Plugin settings form |

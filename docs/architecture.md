@@ -141,9 +141,11 @@ backend is chosen once at startup; switching it does not migrate data.
 
 `db.init_db()` creates missing columns on older databases and works on all three
 backends (column discovery uses `PRAGMA` on SQLite and `information_schema` on
-PostgreSQL/MySQL). Always add a column there and a default when extending the
-schema. See [configuration.md](configuration.md) for auth, cache and backend
-details.
+PostgreSQL/MySQL). It runs once per process and database: a process lock plus a
+PostgreSQL advisory lock (or MySQL named lock) stop concurrent request threads
+from taking the same DDL and cleanup locks. Always add a column there and a
+default when extending the schema. See [configuration.md](configuration.md) for
+auth, cache and backend details.
 
 ## Service control
 
@@ -218,8 +220,10 @@ then the sibling `zerrkit_plugins/marketplace.json` checkout when offline, and
 finally lists `.zip` files through the GitHub contents API. Only HTTPS URLs on
 GitHub hosts are followed, downloads are size-capped and the same
 `plugins.install_from_zip()` validation applies. `/plugins/marketplace` shows
-catalog versions beside installed ones; installing stops a running service,
-replaces the plugin and restores its config and enabled state when possible.
+catalog versions beside installed ones and badges entries whose platforms
+exclude this host, disabling their Install/Update button; installing otherwise
+stops a running service, replaces the plugin and restores its config and
+enabled state when possible.
 Both modules use short timeouts and the shared cache; network failures produce
 a warning in the UI instead of an exception in the request handler. See
 [updates.md](updates.md) for the catalog format.

@@ -13,6 +13,7 @@ import importlib
 import json
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -27,6 +28,21 @@ DB_FILE = RUNTIME_DIR / "control_panel.db"
 
 _BACKEND_ALIASES = {"postgresql": "postgres", "pg": "postgres", "mariadb": "mysql"}
 _SUPPORTED = {"sqlite", "postgres", "mysql"}
+
+# Schema setup writes rows and takes DDL locks, so it must not run once per
+# request thread. Track the target database so tests that swap DB_FILE still
+# initialise the new store.
+_INIT_LOCK = threading.Lock()
+_INITIALIZED: set[str] = set()
+# Held inside the init transaction so separate app processes sharing a server
+# backend cannot run the same DDL/migration statements at once.
+_ADVISORY_KEY = int.from_bytes(b"zerrkit", "big")
+
+
+def _db_identity() -> str:
+    if BACKEND == "sqlite":
+        return f"sqlite:{DB_FILE}"
+    return f"{BACKEND}:{_env('ZKIT_DB_HOST')}:{_env('ZKIT_DB_PORT')}:{_env('ZKIT_DB_NAME')}"
 
 
 def _env(name: str, default: str = "") -> str:
@@ -328,42 +344,67 @@ def _migrate_legacy_launchers(conn: _Connection) -> None:
 
 
 def init_db() -> None:
-    """Create the schema if needed and upgrade older rows. Safe to call often."""
-    with connection() as conn:
-        for statement in _schema_statements():
-            try:
-                conn.execute(statement)
-            except Exception as exc:
-                # MySQL cannot use CREATE INDEX IF NOT EXISTS; ignore duplicates.
-                if BACKEND == "mysql" and "index" in statement.lower() and (
-                    "duplicate" in str(exc).lower() or "exists" in str(exc).lower()
-                ):
-                    continue
-                raise
-        columns = _columns(conn, "plugins")
-        for column, ddl in (
-            ("platforms", "TEXT NOT NULL DEFAULT '{}'"),
-            ("requirements", "TEXT NOT NULL DEFAULT '[]'"),
-            ("plugin_type", "VARCHAR(32) NOT NULL DEFAULT 'service'"),
-            ("show_json_config", "INTEGER NOT NULL DEFAULT 1"),
-            ("pages", "TEXT NOT NULL DEFAULT '{}'"),
-            ("hooks", "TEXT NOT NULL DEFAULT '{}'"),
-            ("dependencies", "TEXT NOT NULL DEFAULT '[]'"),
-            ("home_widget_only", "INTEGER NOT NULL DEFAULT 0"),
-        ):
-            if column not in columns:
-                conn.execute(f"ALTER TABLE plugins ADD COLUMN {column} {ddl}")
-        if "launcher" in columns or "launcher_posix" in columns:
-            _migrate_legacy_launchers(conn)
-        # LocalhostRouter and System Monitor are published in the plugin
-        # repository now; older rows must not be treated as built-ins.
-        conn.execute(
-            "UPDATE plugins SET builtin = 0 "
-            "WHERE key IN ('simplereverseproxy', 'localhostrouter', 'system_monitor') "
-            "AND builtin = 1"
-        )
-        for key in ("simplereverseproxy_seeded", "localhostrouter_seeded", "system_monitor_seeded"):
-            conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    """Create the schema and migrate older rows once per process and database.
+
+    DDL and the idempotent cleanup writes take locks on the shared tables. Running
+    this on every request thread caused PostgreSQL deadlocks when two threads
+    entered the migration at the same time, so hold a process lock and remember
+    which database has already been initialised.
+    """
+    identity = _db_identity()
+    with _INIT_LOCK:
+        if identity in _INITIALIZED:
+            return
+        with connection() as conn:
+            if BACKEND == "postgres":
+                conn.execute("SELECT pg_advisory_xact_lock(?)", (_ADVISORY_KEY,))
+            elif BACKEND == "mysql":
+                locked = conn.execute(
+                    "SELECT GET_LOCK('zerrkit_db_init', 15)"
+                ).fetchone()
+                value = (
+                    next(iter(locked.values())) if isinstance(locked, dict)
+                    else locked[0] if locked else None
+                )
+                if not value:
+                    raise RuntimeError("Could not acquire the database init lock.")
+            for statement in _schema_statements():
+                try:
+                    conn.execute(statement)
+                except Exception as exc:
+                    # MySQL cannot use CREATE INDEX IF NOT EXISTS; ignore duplicates.
+                    if BACKEND == "mysql" and "index" in statement.lower() and (
+                        "duplicate" in str(exc).lower() or "exists" in str(exc).lower()
+                    ):
+                        continue
+                    raise
+            columns = _columns(conn, "plugins")
+            for column, ddl in (
+                ("platforms", "TEXT NOT NULL DEFAULT '{}'"),
+                ("requirements", "TEXT NOT NULL DEFAULT '[]'"),
+                ("plugin_type", "VARCHAR(32) NOT NULL DEFAULT 'service'"),
+                ("show_json_config", "INTEGER NOT NULL DEFAULT 1"),
+                ("pages", "TEXT NOT NULL DEFAULT '{}'"),
+                ("hooks", "TEXT NOT NULL DEFAULT '{}'"),
+                ("dependencies", "TEXT NOT NULL DEFAULT '[]'"),
+                ("home_widget_only", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE plugins ADD COLUMN {column} {ddl}")
+            if "launcher" in columns or "launcher_posix" in columns:
+                _migrate_legacy_launchers(conn)
+            # LocalhostRouter and System Monitor are published in the plugin
+            # repository now; older rows must not be treated as built-ins.
+            conn.execute(
+                "UPDATE plugins SET builtin = 0 "
+                "WHERE key IN ('simplereverseproxy', 'localhostrouter', 'system_monitor') "
+                "AND builtin = 1"
+            )
+            for key in ("simplereverseproxy_seeded", "localhostrouter_seeded", "system_monitor_seeded"):
+                conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+            if BACKEND == "mysql":
+                conn.execute("SELECT RELEASE_LOCK('zerrkit_db_init')")
+        _INITIALIZED.add(identity)
 
 
 # --- global settings -----------------------------------------------------------

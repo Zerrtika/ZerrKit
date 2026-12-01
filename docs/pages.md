@@ -48,7 +48,9 @@ state. Request values must never become a command or a filesystem path.
   the **Maintenance** dropdown as "Resources" and "List processes".
   Win11GamingToolkit uses group `Win11GamingToolkit` for all seven of its pages,
   so they appear in one nested dropdown. Plugins can also add their own items to
-  the Toolkits menu through the [`toolkits` hook](hooks.md).
+  the Toolkits menu through the [`toolkits` hook](hooks.md). The Toolkits dropdown
+  is omitted entirely when neither a plugin group nor a `toolkits` hook provides
+  items.
 - `order` is an optional integer 0–99 controlling the position inside a grouped
   dropdown. Page keys are stored alphabetically, so without `order` the links
   would be sorted by key; Win11GamingToolkit orders Overview (0) through

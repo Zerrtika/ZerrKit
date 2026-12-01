@@ -22,6 +22,7 @@ import shlex
 import shutil
 import stat
 import sys
+import threading
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -213,17 +214,28 @@ def _migrate_gaming_toolkit() -> None:
         shutil.rmtree(PLUGINS_DIR / key, ignore_errors=True)
 
 
+_SEED_LOCK = threading.Lock()
+_SEED_DB: str | None = None
+
+
 def ensure_seeded() -> None:
-    """Initialise the DB and run legacy migrations. No plugin is auto-installed.
+    """Initialise the DB and run legacy migrations once per process and DB.
 
     Plugins are marketplace packages in the sibling ``zerrkit_plugins``
     repository. No plugin row is created here; the gaming-toolkit migration only
-    consolidates rows from earlier installs.
+    consolidates rows from earlier installs. Called from most plugin lookups, so
+    the migrations must not repeat on every request thread.
     """
-    db.init_db()
-    _migrate_router_key()
-    _migrate_plugin_dirs()
-    _migrate_gaming_toolkit()
+    global _SEED_DB
+    identity = db._db_identity()
+    with _SEED_LOCK:
+        if _SEED_DB == identity:
+            return
+        db.init_db()
+        _migrate_router_key()
+        _migrate_plugin_dirs()
+        _migrate_gaming_toolkit()
+        _SEED_DB = identity
 
 
 def all_plugins() -> list[dict[str, Any]]:
@@ -886,16 +898,20 @@ def supported_platforms(row: dict[str, Any]) -> list[str]:
 
 
 def is_compatible(row: dict[str, Any], host_os: str | None = None) -> bool:
-    """True when this plugin can run on the given (or current) host OS.
+    """True when this plugin may be installed and enabled on the given host.
 
-    Dashboard plugins have no launcher or platforms, so they are host-independent.
+    Declared platforms are authoritative for every plugin type: a dashboard
+    plugin that lists only Windows must not be installed on Linux or macOS.
+    Only legacy rows with no platforms at all are treated as host-independent
+    (service plugins still need a platform with a launcher).
     """
     current = host_os or host.HOST_OS
     if current == host.UNKNOWN:
         return False
-    if row.get("plugin_type", "service") != "service":
-        return True
-    return current in supported_platforms(row)
+    platforms = supported_platforms(row)
+    if platforms:
+        return current in platforms
+    return row.get("plugin_type", "service") != "service"
 
 
 def compatibility_label(row: dict[str, Any]) -> str:

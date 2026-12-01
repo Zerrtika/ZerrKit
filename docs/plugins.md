@@ -3,8 +3,9 @@
 A plugin is a folder `plugins/<key>/` in the sibling `zerrkit_plugins/`
 repository, with a `plugin.json` manifest. Installing it registers the folder in
 SQLite. There are no built-in plugins: `plugins.ensure_seeded()` only initialises
-the DB and runs legacy migrations. `plugins.plugin_directory()` resolves a DB
-`rel_dir` safely under the plugin repository root.
+the DB and runs legacy migrations, once per process and database.
+`plugins.plugin_directory()` resolves a DB `rel_dir` safely under the plugin
+repository root.
 
 ## Manifest fields
 
@@ -25,7 +26,9 @@ the DB and runs legacy migrations. `plugins.plugin_directory()` resolves a DB
 | `home_widget_only` | For a service plugin, skip the core-generated homepage card; the plugin renders its own card through the `home_widgets` hook instead |
 
 Service plugins need at least one platform with a launcher. Dashboard plugins
-may list platforms with an empty `launcher` to advertise where they work.
+may list platforms with an empty `launcher`, but those declared platforms are
+authoritative: install and enable are rejected on any host not listed. Only
+legacy dashboard rows with no `platforms` at all are host-independent.
 Proxy-style services may omit top-level `host` / `port` and keep
 `source_host` / `source_port` in `config` instead; empty values mean port 0 and
 a service that shows "not configured" until its addresses are saved.
@@ -39,8 +42,9 @@ never becomes a command. Path launchers must exist in the archive.
 
 Upload a `.zip` at `/plugins/install`, or install one from the community
 catalog at `/plugins/marketplace`. Validation rejects bad paths, symlinks,
-missing `plugin.json`, incompatible OS for service plugins, duplicate keys/ports
-and archives over 20 MB (300 entries, 60 MB uncompressed). The archive is
+missing `plugin.json`, a host not in the manifest's declared platforms,
+duplicate keys/ports and archives over 20 MB (300 entries, 60 MB uncompressed).
+The archive is
 extracted into `plugins/<key>/` and inserted into the DB. Marketplace updates
 stop a running service first, then replace the folder and keep the saved
 configuration when the new manifest accepts it. The catalog format is described

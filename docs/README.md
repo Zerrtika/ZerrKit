@@ -13,6 +13,21 @@ Toolkit**. These files go deeper into the local core and its extensions:
 | [endpoints.md](endpoints.md) | Complete HTTP endpoint reference |
 | [updates.md](updates.md) | App version checks, git updates and the plugin marketplace catalog format |
 
+## Screenshots
+
+| Page | Image |
+| --- | --- |
+| Homepage widgets | [homepage.png](images/homepage.png) |
+| Installed plugins | [plugins.png](images/plugins.png) |
+| Plugin marketplace | [marketplace.png](images/marketplace.png) |
+| Settings (bind address, auth, CORS, cache) | [settings.png](images/settings.png) |
+| DDNS Toolkit settings | [ddns-settings.png](images/ddns-settings.png) |
+| Docker Toolkit containers | [docker-containers.png](images/docker-containers.png) |
+| Maintenance | [maintenance.png](images/maintenance.png) |
+| Sign-in | [login.png](images/login.png) |
+
+![Homepage](images/homepage.png)
+
 ## Keeping docs current
 
 These documents are part of the codebase, not an afterthought. When you change

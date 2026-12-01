@@ -96,7 +96,7 @@ minutes; **Refresh catalog** or `?refresh=1` forces a new fetch.
 | `name`, `description` | Display text on the marketplace page |
 | `version` | Compared with the installed version to offer an update; omit to disable the comparison |
 | `zip` | Archive path relative to the repository root (e.g. `archives/foo.zip`), or an HTTPS URL on a GitHub host |
-| `platforms` | Optional list of supported OS names; a host not in the list gets an **Incompatible host** badge |
+| `platforms` | Optional list of supported OS names; a host not in the list gets an **Incompatible host** badge and a disabled Install/Update button |
 
 Relative `zip` paths use safe `[A-Za-z0-9][A-Za-z0-9._-]*` segments separated by
 `/` (no leading `/` and no `..`), e.g. `archives/foo.zip`.
@@ -108,7 +108,9 @@ Absolute URLs must use HTTPS with host `github.com`, `raw.githubusercontent.com`
 1. The form `key` is matched against catalog entries only — it never becomes a
    URL, filesystem path or command.
 2. The archive is downloaded (20 MB cap) and its `plugin.json` is validated with
-   the same rules as an uploaded archive, including host compatibility.
+   the same rules as an uploaded archive, including host compatibility. Catalog
+   entries whose `platforms` exclude this host are badged and their install
+   button is disabled, so the form never reaches this step.
 3. On an update, a running service is stopped, the old plugin is uninstalled,
    the new archive is installed, and saved `config` / `enabled` state is
    restored when the new manifest accepts it. A config schema change leaves the
