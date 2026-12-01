@@ -237,6 +237,10 @@ through `/api/live`, and loads more lines or downloads via `/api/app-log?lines=N
 
 ## Resource monitoring
 
-The System Monitor plugin (not core) samples Windows CIM / Linux `/proc` /
-macOS `ps`, caches results for two seconds, and exposes `/resources`,
-`/processes` and `/api/app-usage`. Its `navbar` hook renders the CPU/RAM badge.
+The System Monitor plugin (not core) samples Windows via CIM/PowerShell, Linux
+(Debian, Ubuntu, Fedora, Alpine and other distributions) via `/proc`, and macOS
+via `ps` plus `sysctl` / `vm_stat`. It caches results for two seconds and exposes
+`/resources`, `/processes` and `/api/app-usage`. Its `navbar` hook renders the
+CPU/RAM badge. No platform needs extra packages: `sysconf` values fall back to
+safe defaults on musl, `MemAvailable` falls back to free+buffers+cache, and
+process names are reduced to the executable basename.

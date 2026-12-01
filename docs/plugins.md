@@ -77,6 +77,9 @@ in [updates.md](updates.md).
   launcher. It provides pages and the navbar hook; disabling it removes them.
   Its `/processes` page declares `live: "processes"` and its `live_data()`
   handler supplies both the process list and navbar usage to `/api/live`.
+  It samples Windows via CIM, Linux (Debian, Ubuntu, Fedora, Alpine and others)
+  via `/proc`, and macOS via `ps` / `sysctl` / `vm_stat`, so host CPU, memory,
+  uptime and the OS/distro label are available on every supported platform.
 
 ## Optional plugins
 
@@ -124,7 +127,7 @@ Their helper commands pass `CREATE_NO_WINDOW` on Windows, so the windowless GUI
 never flashes a console during the five-second polls (System Monitor's PowerShell
 sampling is hidden for the same reason).
 
-### Docker Toolkit (`docker_toolkit`, 0.0.16)
+### Docker Toolkit (`docker_toolkit`, 0.0.17)
 
 Pages: `/docker/containers`, `/docker/compose`, `/docker/volumes`,
 `/docker/networks`, `/docker/settings`, plus `/api/docker/*` handlers. Every
@@ -153,8 +156,11 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - **Daemon check**: `docker info` (cached three seconds) drives a warning banner
   and **Start Docker** button on every page when the service is offline. The
   button uses a fixed per-OS command: Docker Desktop's known executable on
-  Windows, non-interactive `sudo systemctl/service start docker` on Linux, or
-  `open -a Docker` on macOS.
+  Windows; OpenRC `rc-service docker start` on Alpine, then non-interactive
+  `sudo systemctl/service start docker` on Debian/Ubuntu/Fedora; and
+  `open -a Docker` / `open -a OrbStack` (or `colima start`) on macOS. Compose
+  operations use `docker compose` when the plugin is installed and fall back to
+  the standalone `docker-compose` binary on Alpine and older installs.
 - **Persistence**: settings, volumes and Compose projects live in
   `zerrkit_plugins/runtime/plugin_data/docker_toolkit/` (override with
   `ZBCP_DATA_DIR` in frozen builds), outside the plugin folder, so marketplace
@@ -162,7 +168,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.12)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.13)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
@@ -178,7 +184,9 @@ plugin must be installed and enabled first.
   stock `caddy:2` image is used.
 - Saving regenerates the Compose project in the persistent
   `zerrkit_plugins/runtime/plugin_data/reverse_proxy_toolkit/projects/` folder;
-  Deploy runs `docker compose up -d`, and status polls every five seconds.
+  Deploy runs `docker compose up -d`, and status polls every five seconds. All
+  Compose calls go through a cached command probe that uses the standalone
+  `docker-compose` binary when the Compose plugin is absent (common on Alpine).
 - Containers left running by an update are detected by labels/name regardless
   of `docker compose ps`, listed as **From previous install** with Stop /
   Remove / Redeploy actions. Stopped containers in the current project are not
