@@ -62,6 +62,18 @@ state. Request values must never become a command or a filesystem path.
   `/processes` page. Pages without `live` only receive the `usage` section for
   the navbar badge and do not refresh their own content.
 
+Networking Toolkit uses two HTML pages in one group (`/network/ports`,
+`/network/map`) plus the `/api/network/ports` JSON handler. Both HTML pages
+poll that JSON endpoint themselves every ten seconds, so they do not declare
+`live`. Database Toolkit uses four grouped HTML pages (`/database/engines`,
+`/database/schemas`, `/database/sql`, `/database/backups`), one JSON action
+bridge (`/api/database`) and a widget snapshot (`/api/database/status`); its SQL
+editor and all CRUD forms post through that bridge. Its `pages.py` also exports
+the `db_backup` scheduler job type without any manifest field. Firewall Toolkit
+uses four grouped HTML pages (`/firewall/engines`, `/firewall/iptables`,
+`/firewall/ufw`, `/firewall/nftables`) and two JSON pages (`/api/firewall`,
+`/api/firewall/status`); it declares only the `linux` platform.
+
 Win11GamingToolkit keeps its three tool sets in isolated modules loaded by
 `pages.py`, but declares them in one manifest: seven HTML pages and four JSON
 handlers. Its performance HTML handler builds the controls and eight graph cards

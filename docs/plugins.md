@@ -127,7 +127,7 @@ Their helper commands pass `CREATE_NO_WINDOW` on Windows, so the windowless GUI
 never flashes a console during the five-second polls (System Monitor's PowerShell
 sampling is hidden for the same reason).
 
-### Docker Toolkit (`docker_toolkit`, 0.0.18)
+### Docker Toolkit (`docker_toolkit`, 0.0.19)
 
 Pages: `/docker/containers`, `/docker/compose`, `/docker/volumes`,
 `/docker/networks`, `/docker/settings`, plus `/api/docker/*` handlers. Every
@@ -137,8 +137,10 @@ list is a responsive card grid with one card per row; no HTML tables remain.
   owned by the proxy plugin — identified by the `zerrkit.managed_by` label, the
   `zbc-proxy-*` name or the Compose project label `caddy`/`haproxy` — are listed
   read-only with a badge beside the status badge and a bottom-right **Manage
-  proxy** link to `/proxy/caddy` or `/proxy/haproxy`. The JSON actions reject
-  them, and they are excluded from homepage counts.
+  proxy** link to `/proxy/caddy` or `/proxy/haproxy`. Database Toolkit
+  containers (`zerrkit.managed_by: database_toolkit` or a `zbc-db-*` name) are
+  listed the same way with a **Manage databases** link to `/database/engines`.
+  The JSON actions reject both, and they are excluded from homepage counts.
 - **Compose CRUD**: projects are discovered under the configured Compose root;
   proxy-owned projects are skipped via the `zerrkit.managed_by` marker. The
   editor has a file tree for `compose.yaml`, `.env` and extra files, and a
@@ -247,6 +249,104 @@ empty platform launchers) that manages dynamic-DNS endpoints. It declares the
   `zerrkit_plugins/runtime/plugin_data/ddns_toolkit/settings.json`
   (`ZBCP_DATA_DIR` override), outside the plugin folder so marketplace updates
   preserve them; older in-folder files are migrated on load.
+
+## Networking Toolkit (`networking_toolkit`, 0.0.1)
+
+A cross-platform dashboard plugin (`type: widget`, `port: 0`, no launcher, no
+homepage widget) with two pages in one **Networking Toolkit** sidebar dropdown:
+
+- **Ports** (`/network/ports`) lists every active TCP/UDP socket with its bind
+  address, state, PID, process name and container (if any).
+- **Port map** (`/network/map`) shows the same inventory as colour-coded boxes:
+  blue for Docker-published ports, red for ports with a host firewall block
+  rule, orange for sockets occupied by a process, grey for other active
+  sockets. A legend and counts summarize the current snapshot.
+
+Both pages poll `/api/network/ports` every ten seconds and have a **Refresh**
+button (`?action=refresh` bypasses the three-second collector cache). Discovery
+stays dependency-free: Windows uses `netstat -ano` plus `tasklist` and reads
+block rules from PowerShell `Get-NetFirewallRule`/`Get-NetFirewallPortFilter`
+(falling back to `netsh`); Linux parses `/proc/net/{tcp,tcp6,udp,udp6}` and maps
+socket inodes to PIDs via `/proc/<pid>/fd`, with block rules from `iptables`,
+`ip6tables` or `nft`; macOS uses `lsof -nP -iTCP -iUDP` and `pfctl -sr`. Docker
+ownership comes from `docker ps --format` when the CLI is present. All helper
+commands are fixed argv lists with `shell=False` and `CREATE_NO_WINDOW` on
+Windows. State is transient (there is nothing to persist), so updates cannot
+lose configuration.
+
+## Database Toolkit (`database_toolkit`, 0.0.1)
+
+A cross-platform dashboard plugin (`type: widget`, `port: 0`, no launcher) that
+declares `dependencies: ["docker_toolkit"]` and requires `docker` on PATH. It
+must be enabled after Docker Toolkit, and its pages check that the daemon is
+actually running. Four pages form one **Database Toolkit** dropdown:
+
+- **Engines** (`/database/engines`) deploys and controls one Compose container
+  per engine: MySQL (`mysql:8.0`), MariaDB (`mariadb:11`), PostgreSQL
+  (`postgres:16`) and MongoDB (`mongo:7`). Each engine has its own host port,
+  image and root password, plus a Start / Stop / Restart / Remove / Logs action
+  and a per-engine concurrent-backup limit. Container names start with
+  `zbc-db-`, use a named data volume and carry
+  `zerrkit.managed_by: database_toolkit`, so they are managed here rather than
+  from Docker Toolkit's container page.
+- **Schemas** (`/database/schemas`) creates, edits and deletes schemas and their
+  users through validated identifiers (no request text is ever shell input).
+  Each schema can be included in scheduled backups; editing rotates its user
+  password and updates that flag.
+- **SQL executor** (`/database/sql`) runs a statement against a managed schema,
+  lints it live and on the server (unbalanced quotes, multiple statements,
+  missing semicolon, `DELETE`/`UPDATE` without `WHERE`, and blocked
+  server-level statements such as `DROP DATABASE`) and saves queries for reuse.
+  Large SQL goes through the core POST bridge.
+- **Backups** (`/database/backups`) lists backup points with size/date, runs a
+  backup manually, restores a selected point, deletes files and sets the
+  schedule. Saving the schedule creates a managed `db_backup` scheduler job
+  (see [architecture.md](architecture.md#scheduler)) that respects each
+  engine's concurrency limit.
+
+Backups use `mysqldump`/`mariadb-dump`, `pg_dump` and `mongodump --archive`
+inside the container and stream straight to a file; restore pipes the saved
+file back into the matching client. Settings, Compose projects, saved queries
+and backup files live in
+`zerrkit_plugins/runtime/plugin_data/database_toolkit/` (`ZBCP_DATA_DIR`
+override), so marketplace updates preserve them. Its `home_widgets` hook adds
+a homepage card with the schema count and storage size per enabled engine,
+refreshed every five seconds from `/api/database/status`.
+
+## Firewall Toolkit (`firewall_toolkit`, 0.0.1)
+
+A **Linux-only** dashboard plugin (`type: widget`, `port: 0`, no launcher) for
+iptables, UFW and nftables. Declaring only the `linux` platform means the
+marketplace rejects install/enable on Windows and macOS; Debian, Ubuntu and
+Alpine are supported through each engine's own command-line tool. Its four
+pages form one **Firewall Toolkit** dropdown:
+
+- **Engines** (`/firewall/engines`) shows whether each engine is installed and
+  whether this toolkit is allowed to manage it. A missing engine gets a fixed
+  install command (`apt-get install -y <package>` on Debian/Ubuntu, `apk add
+  <package>` on Alpine, prefixed with passwordless `sudo` when not root). An
+  "enabled" engine only unlocks its page — it never starts or stops the host
+  firewall service.
+- **iptables** (`/firewall/iptables`) lists IPv4/IPv6 chains as zones with their
+  policies and all `-A` rules. New rules are built from a chain, target
+  (ACCEPT/DROP/REJECT), protocol, validated source/destination IP or CIDR and
+  optional port/range.
+- **UFW** (`/firewall/ufw`) shows the default incoming/outgoing/routed policies
+  as zones, numbered rules and an allow/deny/reject/limit form with direction,
+  addresses, protocol and port.
+- **nftables** (`/firewall/nftables`) parses tables/chains from `nft -a list
+  ruleset` into zones and rules with their handles. New rules are added to an
+  existing table/chain selected from the live listing.
+
+On every engine page **Disable** removes the live rule and keeps a validated
+copy in the disabled list so it can be restored; **Remove** deletes it outright.
+All operations are fixed argv lists with `shell=False`, addresses go through
+`ipaddress`, ports and identifiers are range-checked, and rules are resolved
+against the current snapshot — request text never reaches a shell. State
+(managed flags and disabled rules) lives in
+`zerrkit_plugins/runtime/plugin_data/firewall_toolkit/` (`ZBCP_DATA_DIR`
+override). The `home_widgets` card shows each enabled engine and its active
+rule count, refreshed every five seconds from `/api/firewall/status`.
 
 ## Adding a plugin
 

@@ -66,12 +66,42 @@ Known caveats:
 
 ## Plugin marketplace
 
-`/plugins/marketplace` lists plugins from the plugin repository. It first tries
-`marketplace.json` at the repository root; when the remote is unreachable it
-uses the sibling `zerrkit_plugins/marketplace.json` checkout and its local
-`archives/*.zip`, and finally lists `.zip` files in the repository root and
-`archives/` through the GitHub contents API. The catalog is cached for ten
-minutes; **Refresh catalog** or `?refresh=1` forces a new fetch.
+`/plugins/marketplace` lists plugins from the official plugin repository and
+any custom repositories you add on the same page. The official catalog is tried
+at `marketplace.json` in the fixed GitHub repository; when the remote is
+unreachable it uses the sibling `zerrkit_plugins/marketplace.json` checkout and
+its local `archives/*.zip`, and finally lists `.zip` files in the repository
+root and `archives/` through the GitHub contents API. Each catalog is cached for
+ten minutes; **Refresh catalog** or `?refresh=1` forces a new fetch of all of
+them.
+
+### Custom repositories
+
+Enter a **name** and the HTTPS URL of a `marketplace.json` catalog (a repository
+root URL also works — `/marketplace.json` is appended) and press **Add and test
+repository**. The URL must be HTTPS with no credentials, query or fragment; the
+catalog is fetched and validated before anything is saved. Validation requires
+a parseable catalog with at least one plugin entry whose `key`, `version`,
+`zip` and `platforms` are usable. Bad entries are skipped and reported as a
+lower count; a catalog with no valid entries is rejected. Up to 20 repositories
+are stored in the `settings` table under `plugin_repositories`; each has a name,
+normalized URL and add timestamp. **Remove** deletes one and clears its cached
+catalog.
+
+Custom catalogs use the format below. Relative `zip` paths are resolved against
+the catalog URL (e.g. `archives/foo.zip` under
+`https://example.com/plugins/marketplace.json` becomes
+`https://example.com/plugins/archives/foo.zip`). Absolute archive URLs must use
+HTTPS on the **same host** as the catalog — a custom catalog cannot point
+downloads at a different host. Redirects are checked too: a fetch that ends on
+another host is rejected. Certificate verification is never disabled, fetches
+use short timeouts and archives keep the 20 MB cap.
+
+Every card on `/plugins/marketplace` is marked **Official** or with its custom
+repository name. When two repositories publish the same plugin key, both
+entries are listed; the install form carries the repository identifier so the
+correct catalog entry and archive are used. Entries whose `platforms` exclude
+this host stay badged and disabled regardless of origin.
 
 ### Catalog format
 
@@ -105,8 +135,9 @@ Absolute URLs must use HTTPS with host `github.com`, `raw.githubusercontent.com`
 
 ### Install and update flow
 
-1. The form `key` is matched against catalog entries only — it never becomes a
-   URL, filesystem path or command.
+1. The form `key` (and optional `repository` identifier for custom entries) is
+   matched against catalog entries only — it never becomes a URL, filesystem
+   path or command.
 2. The archive is downloaded (20 MB cap) and its `plugin.json` is validated with
    the same rules as an uploaded archive, including host compatibility. Catalog
    entries whose `platforms` exclude this host are badged and their install
@@ -122,5 +153,7 @@ Absolute URLs must use HTTPS with host `github.com`, `raw.githubusercontent.com`
 
 Related endpoints: `GET /plugins/marketplace`, `GET /api/version`,
 `POST /plugins/marketplace/refresh`, `POST /plugins/marketplace/install`,
+`POST /plugins/marketplace/repositories/add`,
+`POST /plugins/marketplace/repositories/remove`,
 `POST /maintenance/version/check`, `POST /maintenance/update/git` (see
 [endpoints.md](endpoints.md)).

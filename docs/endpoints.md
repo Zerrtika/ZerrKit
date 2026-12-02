@@ -21,7 +21,7 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | --- | --- | --- |
 | GET | `/` | Homepage widgets for enabled service plugins |
 | GET | `/plugins` | Installed plugin cards and actions |
-| GET | `/plugins/marketplace?refresh=1` | Plugin catalog with installed versions and Install / Update actions (incompatible entries are badged with a disabled button) |
+| GET | `/plugins/marketplace?refresh=1` | Official plus custom repository catalogs with per-entry origin badges, installed versions and Install / Update actions (incompatible entries are badged with a disabled button) |
 | GET | `/plugins/install` | Zip upload form and format guide |
 | GET | `/plugins/sample.zip` | Downloadable example plugin archive |
 | GET | `/plugins/<key>/configure` | Plugin settings form |
@@ -34,6 +34,14 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/scheduler/<id>/edit` | Edit scheduled job form |
 | GET | `/ddns/endpoints` | DDNS endpoint list and CRUD (DDNS Toolkit plugin, when enabled) |
 | GET | `/ddns/settings` | DDNS sync interval and environment variables (DDNS Toolkit plugin, when enabled) |
+| GET | `/network/ports` | Active TCP/UDP socket list with addresses, states and owners (Networking Toolkit plugin) |
+| GET | `/network/map` | The same inventory as colour-coded boxes (Networking Toolkit plugin) |
+| GET | `/database/engines` | Deploy/control engine containers and their settings (Database Toolkit plugin) |
+| GET | `/database/schemas` | Schema/user CRUD per engine (Database Toolkit plugin) |
+| GET | `/database/sql` | Linted SQL executor and saved queries (Database Toolkit plugin) |
+| GET | `/database/backups` | Backup points, manual runs, restore and schedule (Database Toolkit plugin) |
+| GET | `/firewall/engines` | Engine availability, management switches and install actions (Firewall Toolkit plugin, Linux only) |
+| GET | `/firewall/iptables\|ufw\|nftables` | Zones/chains, rules, add form and disabled-rule list per engine (Firewall Toolkit plugin, Linux only) |
 | GET | `/ai?provider=&sort=&dir=&refresh=1` | AI Manager: saved keys and sortable model catalogue |
 | GET | `/resources` | System/app/per-plugin usage (System Monitor plugin) |
 | GET | `/processes?sort=cpu&dir=desc` | Sortable process list (System Monitor plugin) |
@@ -79,6 +87,9 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | GET | `/api/app-usage` | Control panel PID, CPU%, RAM bytes (System Monitor plugin) |
 | GET | `/api/scheduler/runs/<id>?lines=N` | Job run log: `ok`, `runs` with `started_at`, `finished_at`, `result`, `message`, `output` (`N` capped at 200, default 50) |
 | GET | `/api/ddns/status` | DDNS widget snapshot: `total`, `enabled`, `last_sync`, `last_result`, `last_message`, `sync_interval` (DDNS Toolkit plugin) |
+| GET | `/api/network/ports` | Port inventory: `ok`, `os`, `generated`, `ports` (`proto`, `address`, `port`, `state`, `pid`, `process`, `container`, `blocked`, `kind`), `total`, `counts`; `?action=refresh` bypasses the cache (Networking Toolkit plugin) |
+| GET | `/api/database/status` | Database widget snapshot: `daemon`, `engines` (state, schema count, size), `total_schemas`, `total_size`, `backup_count`, `backup_size` (Database Toolkit plugin) |
+| GET | `/api/firewall/status` | Firewall widget snapshot: `distro`, `engines` (`enabled`, `available`, `version`, `rule_count`, `zone_count`, `disabled`), `total_rules` (Firewall Toolkit plugin, Linux only) |
 | GET | `/api/gaming-performance/processes?refresh=1` | Running processes as `{pid, name}`; JSON `ok`, `processes` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/sample` | Latest sample, history, settings and `presentmon` flag; JSON `ok`, `monitoring` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/settings?action=toggle\|process\|interval\|install_presentmon\|presence\|leave&...` | Save on/off, PID/name or interval, start PresentMon's fixed winget install, or keep/stop page-scoped monitoring via a heartbeat; JSON `ok`, `message` (Win11GamingToolkit plugin) |
@@ -106,7 +117,9 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/logs/<key>/clear` | Empty service log; redirect to `/` |
 | POST | `/plugins/install` | Upload and install a `.zip` plugin |
 | POST | `/plugins/marketplace/refresh` | Force a catalog refresh; redirect to `/plugins/marketplace` |
-| POST | `/plugins/marketplace/install` | Install/update the catalog plugin named by the `key` form field |
+| POST | `/plugins/marketplace/install` | Install/update the catalog plugin named by `key`; optional `repository` selects the custom entry when a key exists in several catalogs |
+| POST | `/plugins/marketplace/repositories/add` | Add a custom HTTPS catalog: `name`, `url`; the URL is fetched and validated before saving; redirect to `/plugins/marketplace` |
+| POST | `/plugins/marketplace/repositories/remove` | Remove a custom catalog by `id` and clear its cache; redirect to `/plugins/marketplace` |
 | POST | `/plugins/<key>/enable\|disable\|uninstall\|configure` | Plugin actions; redirect to `/plugins` |
 | POST | `/maintenance/logs/clear` | Delete old app logs, keep current session |
 | POST | `/maintenance/version/check` | Force a version check; redirect to `/maintenance` |
@@ -127,6 +140,9 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/scheduler/<id>/toggle` | Toggle `enabled` |
 | POST | `/scheduler/<id>/run` | Queue a manual run; result appears in the run log |
 | POST | `/api/ddns` | DDNS actions: `sync`, `test_endpoint`, `save_endpoint`, `delete_endpoint`, `toggle_endpoint`, `save_settings`, `add_env` (DDNS Toolkit plugin, JSON response) |
+| POST | `/api/network/ports` | `action=refresh` returns a freshly collected port inventory (Networking Toolkit plugin) |
+| POST | `/api/database` | Database actions: `run_lint`, `execute_sql`, `save_engine`, `engine_action` (`deploy`/`start`/`stop`/`restart`/`remove`/`logs`), `create_schema`, `update_schema`, `delete_schema`, `save_query`, `delete_query`, `run_backup`, `run_scheduled`, `restore_backup`, `delete_backup`, `save_backup_settings`; JSON `ok`, `message`, optional `issues`/`output`/`lines` (Database Toolkit plugin) |
+| POST | `/api/firewall` | `action=toggle_engine\|install_engine\|add_rule\|change_rule\|restore_rule\|remove_disabled` with `engine` and validated rule fields; `change_rule` uses `op=disable\|remove`; JSON `ok`, `message` (Firewall Toolkit plugin, Linux only) |
 
 ### Shared live poll
 

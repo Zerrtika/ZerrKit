@@ -40,7 +40,7 @@ disabled.
 | Hook | Template location | Provider | Purpose |
 | --- | --- | --- | --- |
 | `navbar` | `zerrkit_plugins/plugins/system_monitor/navbar_usage.html` | System Monitor | Live CPU/RAM badge beside the backend status badge |
-| `home_widgets` | `zerrkit_plugins/plugins/simplereverseproxy/home_widget.html`, `zerrkit_plugins/plugins/docker_toolkit/home_widget.html`, `zerrkit_plugins/plugins/reverse_proxy_toolkit/home_widget.html`, `zerrkit_plugins/plugins/ddns_toolkit/home_widget.html` | SimpleReverseProxy, Docker Toolkit + Reverse Proxy Toolkit, DDNS Toolkit | Service/status cards on the homepage (all use the same 1/2/3 column layout) |
+| `home_widgets` | `zerrkit_plugins/plugins/simplereverseproxy/home_widget.html`, `zerrkit_plugins/plugins/docker_toolkit/home_widget.html`, `zerrkit_plugins/plugins/reverse_proxy_toolkit/home_widget.html`, `zerrkit_plugins/plugins/ddns_toolkit/home_widget.html`, `zerrkit_plugins/plugins/database_toolkit/home_widget.html`, `zerrkit_plugins/plugins/firewall_toolkit/home_widget.html` | SimpleReverseProxy, Docker Toolkit + Reverse Proxy Toolkit, DDNS Toolkit, Database Toolkit, Firewall Toolkit | Service/status cards on the homepage (all use the same 1/2/3 column layout) |
 | `toolkits` | any template declared by the plugin, e.g. `toolkits.html` | any enabled plugin | Extra `<li>` items inside the sidebar's **Toolkits** dropdown, for toolkit links that do not come from `pages` with a `group`; the dropdown is hidden when no group or hook supplies items |
 
 Core markers: `control_panel/templates/page.html` in the navbar `navbar-end`
@@ -55,7 +55,8 @@ need to know which page is active. With no plugin `group` and no enabled
 empty menu. Removing a plugin registration removes its fragment; no other core
 code needs editing. The toolkit homepage fragments
 poll their own JSON endpoints every five seconds (Docker service status, proxy
-summary and `/api/ddns/status`) rather than adding a new `/api/live` section.
+summary, `/api/ddns/status`, `/api/database/status` and `/api/firewall/status`) rather than adding a new
+`/api/live` section.
 
 ## Handler contract
 

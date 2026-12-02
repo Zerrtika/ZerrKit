@@ -1348,6 +1348,15 @@ def _render_marketplace_items(items: list[dict[str, Any]]) -> str:
             badges.append('<span class="badge badge-success">Installed</span>')
         else:
             badges.append('<span class="badge badge-info">New</span>')
+        official = bool(item.get("official"))
+        badges.append(
+            '<span class="badge badge-sm badge-soft badge-primary">Official</span>'
+            if official else
+            '<span class="badge badge-sm badge-soft badge-secondary">'
+            + html.escape(str(item.get("repository") or "Custom"))
+            + "</span>"
+        )
+        repository_id = html.escape(str(item.get("repository_id") or ""), quote=True)
         if catalog_version:
             badges.append(
                 '<span class="badge badge-ghost">v'
@@ -1375,12 +1384,75 @@ def _render_marketplace_items(items: list[dict[str, Any]]) -> str:
           <div class="card-actions justify-end">
             <form method="post" action="/plugins/marketplace/install">
               <input type="hidden" name="key" value="{key}">
+              <input type="hidden" name="repository" value="{repository_id}">
               <button type="submit" class="btn btn-sm btn-primary"{disabled}>{action}</button>
             </form>
           </div>
         </div>
       </article>""")
     return "\n".join(cards)
+
+
+def _render_repositories(result: dict[str, Any]) -> str:
+    """Repository list with validation state and the add-repository form."""
+    rows: list[str] = []
+    for repo in result.get("repositories", []):
+        identifier = html.escape(str(repo.get("id") or ""), quote=True)
+        name = html.escape(str(repo.get("name") or ""))
+        url = html.escape(str(repo.get("url") or ""), quote=True)
+        origin = (
+            '<span class="badge badge-sm badge-soft badge-primary">Official</span>'
+            if repo.get("official") else
+            '<span class="badge badge-sm badge-soft badge-secondary">Custom</span>'
+        )
+        health = (
+            '<span class="badge badge-sm badge-soft badge-success">Valid</span>'
+            if repo.get("ok") else
+            '<span class="badge badge-sm badge-soft badge-error">Unreachable</span>'
+        )
+        detail = ""
+        if repo.get("error"):
+            detail = f'<p class="text-xs text-error">{html.escape(str(repo["error"]))}</p>'
+        elif repo.get("checked_at"):
+            detail = (
+                '<p class="text-xs text-base-content/60">'
+                f'{int(repo.get("count") or 0)} plugins · checked {html.escape(str(repo["checked_at"]))}</p>'
+            )
+        remove = ""
+        if not repo.get("official"):
+            remove = (
+                '<form method="post" action="/plugins/marketplace/repositories/remove">'
+                f'<input type="hidden" name="id" value="{identifier}">'
+                '<button type="submit" class="btn btn-xs btn-error">Remove</button></form>'
+            )
+        rows.append(f"""        <article class="card card-border bg-base-100">
+          <div class="card-body gap-1 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0"><h3 class="card-title text-sm">{name}</h3>
+                <code class="block break-all text-xs text-base-content/60">{url}</code></div>
+              <div class="flex flex-wrap items-center gap-1">{origin}{health}{remove}</div>
+            </div>
+            {detail}
+          </div>
+        </article>""")
+    return (
+        '<section class="card card-border bg-base-100 mb-4"><div class="card-body gap-3">'
+        '<h3 class="card-title text-base">Repositories</h3>'
+        '<p class="text-sm text-base-content/60">'
+        "Plugins from the official repository and every custom repository appear below. "
+        "A custom repository must serve an HTTPS <code>marketplace.json</code> catalog; "
+        "it is fetched and validated before being added."
+        "</p>"
+        '<div class="grid grid-cols-1 gap-2">' + "\n".join(rows) + "</div>"
+        '<form method="post" action="/plugins/marketplace/repositories/add" '
+        'class="grid gap-2 sm:grid-cols-3">'
+        '<input class="input input-sm w-full" type="text" name="name" maxlength="80" '
+        'placeholder="Repository name" required>'
+        '<input class="input input-sm w-full" type="url" name="url" maxlength="500" '
+        'placeholder="https://example.com/zerrkit_plugins/marketplace.json" required>'
+        '<button type="submit" class="btn btn-sm btn-primary">Add and test repository</button>'
+        "</form></div></section>"
+    )
 
 
 # --- middleware ---------------------------------------------------------------
@@ -1594,7 +1666,7 @@ def _plugin_page_response(page: dict, query: dict[str, list[str]]) -> HTTPRespon
     return _not_found()
 
 
-def _install_marketplace_plugin(key: str) -> HTTPResponse:
+def _install_marketplace_plugin(key: str, repository: str = "") -> HTTPResponse:
     """Install or replace a plugin resolved through the marketplace catalog."""
     try:
         existing = plugins.get_plugin(key)
@@ -1604,9 +1676,10 @@ def _install_marketplace_plugin(key: str) -> HTTPResponse:
                 ok, message = stop(spec)
                 if not ok:
                     raise MarketplaceError(f"Could not stop {spec.name}: {message}")
-        row = marketplace.install(key)
+        row = marketplace.install(key, repository or None)
         verb = "Updated" if existing else "Installed"
-        logger.info("Marketplace {} plugin {}", verb.lower(), row["key"])
+        logger.info("Marketplace {} plugin {} (repository {})",
+                    verb.lower(), row["key"], repository or "official")
         return _flash(
             True,
             f"{verb} plugin '{row['name']}' from the marketplace.",
@@ -2094,13 +2167,15 @@ async def marketplace_page(request):
     def build() -> str:
         result = marketplace.available(force=force)
         note = (
-            f"Catalog: {result['source']} &middot; checked {html.escape(str(result['checked_at']))}."
+            f"Catalog: {result['source']} &middot; checked {html.escape(str(result['checked_at']))}"
+            f" &middot; {len(result.get('repositories', []))} repositories."
             if result["ok"] else html.escape(str(result["error"]))
         )
         return _render_page(
             TEMPLATES / "marketplace.html",
             {
                 "{{NOTE}}": note,
+                "{{REPOSITORIES}}": _render_repositories(result),
                 "{{CARDS}}": _render_marketplace_items(result["items"]),
                 "{{HELP_URL}}": html.escape(str(result["help_url"]), quote=True),
             },
@@ -2358,8 +2433,27 @@ async def refresh_marketplace(request):
 
 @app.post("/plugins/marketplace/install")
 async def install_marketplace(request):
-    key = _field(_form(request), "key")
-    return await _work(_install_marketplace_plugin, key)
+    form = _form(request)
+    key = _field(form, "key")
+    repository = _field(form, "repository")
+    return await _work(_install_marketplace_plugin, key, repository)
+
+
+@app.post("/plugins/marketplace/repositories/add")
+async def add_marketplace_repository(request):
+    form = _form(request)
+    result = await _work(
+        marketplace.add_repository, _field(form, "name"), _field(form, "url")
+    )
+    return _flash(result["ok"], result["message"], "/plugins/marketplace")
+
+
+@app.post("/plugins/marketplace/repositories/remove")
+async def remove_marketplace_repository(request):
+    result = await _work(
+        marketplace.remove_repository, _field(_form(request), "id")
+    )
+    return _flash(result["ok"], result["message"], "/plugins/marketplace")
 
 
 @app.post("/plugins/<key>/<action>")

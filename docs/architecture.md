@@ -62,6 +62,9 @@ that split.
 7. `templates/page.html` owns the system-wide toast host and `window.zbcToast(message, ok)`.
    Pages and plugins can call it after an AJAX action; the gaming tweaks plugin
    also refreshes its card values from the JSON response without a page reload.
+   Its footer carries the copyright notice and external links to GitHub, the
+   documentation guide on the public site, and the terms of service; those
+   links are fixed HTTPS URLs, not request data.
 
 ## Server lifecycle and the executable
 
@@ -123,7 +126,7 @@ backend is chosen once at startup; switching it does not migrate data.
 - `settings`: key/value rows. Known keys: `bind_host`, `sidebar_open`,
   `auth_enabled`, `auth_username`, `auth_password_hash`, `auth_secret`,
   `auth_session_seconds`, `cors_enabled`, `cors_origins`, `cache_enabled`,
-  `cache_url`, `cache_ttl`. Legacy
+  `cache_url`, `cache_ttl`, `plugin_repositories` (JSON list of custom catalogs). Legacy
   `<plugin_key>_seeded` rows are removed by `db.init_db()`.
 - `ai_keys`: one row per AI provider (`provider`, `api_key`, `base_url`,
   `updated_at`). Keys are plain text in this local DB; `ai.py` masks them for
@@ -204,7 +207,10 @@ from enabled plugins. The handler receives the validated JSON config as a plain
 dict — HTTP input never becomes a command or a filesystem path. A handler may
 return `{"ok", "message", "lines"}`; dict results without `lines` are serialized
 as the log output. The DDNS Toolkit exports a `ddns_sync` job this way and
-creates its managed job when settings are saved.
+creates its managed job when settings are saved. Database Toolkit exports
+`db_backup`, which streams per-schema dumps through the engine's container with
+per-engine concurrency limits; its managed job is created when the backup
+schedule is saved.
 
 ## Updates and plugin marketplace
 
@@ -227,8 +233,15 @@ exclude this host, disabling their Install/Update button; installing otherwise
 stops a running service, replaces the plugin and restores its config and
 enabled state when possible.
 Both modules use short timeouts and the shared cache; network failures produce
-a warning in the UI instead of an exception in the request handler. See
-[updates.md](updates.md) for the catalog format.
+a warning in the UI instead of an exception in the request handler. The
+marketplace aggregates the official catalog with user-added custom catalogs
+stored as JSON in `settings.plugin_repositories`. Custom catalogs are validated
+before saving (HTTPS, no credentials/query/fragment, parseable catalog, at least
+one valid entry), archives may only be fetched from the catalog's own host, and
+final redirect URLs are rechecked. Each repository has its own ten-minute cache
+key so refreshing one does not disturb the others; duplicate plugin keys are
+kept and disambiguated by the repository identifier posted with the install
+form. See [updates.md](updates.md) for the catalog format.
 
 ## Logging
 

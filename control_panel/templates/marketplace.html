@@ -11,13 +11,17 @@
       </div>
     </div>
 
+{{REPOSITORIES}}
+
     <section class="grid grid-cols-1 gap-4">
 {{CARDS}}
     </section>
 
     <p class="mt-4 text-sm text-base-content/60">
-      Plugins come from the community repository. Installing a plugin means trusting its files and
-      launcher; the same manifest validation, path checks and size limits apply as for uploaded
-      archives. Updating replaces the installed files but keeps saved configuration when possible.
+      Plugins come from the official catalog and any custom HTTPS repositories you add.
+      Each card is marked with its repository; installing means trusting that repository's
+      files and launcher. The same manifest validation, path checks and size limits apply as
+      for uploaded archives, and custom archives must be hosted on their repository's host.
+      Updating replaces the installed files but keeps saved configuration when possible.
       <a class="link" href="{{HELP_URL}}" target="_blank" rel="noopener noreferrer">Catalog format</a>.
     </p>
