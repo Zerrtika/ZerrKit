@@ -1,4 +1,4 @@
 {
-  "version": "0.0.7",
-  "notes": "Docker image CLI/Compose support, socket mounts and resilient plugin updates."
+  "version": "0.0.8",
+  "notes": "Custom marketplace repositories, new networking/database/firewall toolkits and footer links."
 }
