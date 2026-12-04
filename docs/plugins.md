@@ -170,7 +170,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.15)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.16)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
@@ -194,7 +194,10 @@ plugin must be installed and enabled first.
   the host's paths (found by inspecting the panel container). Without that
   translation the daemon created empty config directories and proxies such as
   HAProxy exited immediately. `env_file` and build contexts stay panel-side,
-  because the Compose CLI reads those before talking to the daemon.
+  because the Compose CLI reads those before talking to the daemon. Current
+  project membership is compared using short 12-character IDs on both sides;
+  `compose ps -aq` prints full IDs and made every current container look like
+  a leftover from a previous install.
 - Containers left running by an update are detected by labels/name regardless
   of `docker compose ps`, listed as **From previous install** with Stop /
   Remove / Redeploy actions. Stopped containers in the current project are not
