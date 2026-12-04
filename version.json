@@ -1,4 +1,4 @@
 {
-  "version": "0.0.8",
-  "notes": "Custom marketplace repositories, new networking/database/firewall toolkits and footer links."
+  "version": "0.0.9",
+  "notes": "Optional central logging bridge to ZerrKit Logger by IP or domain; loguru stays the default."
 }

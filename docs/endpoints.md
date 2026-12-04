@@ -26,7 +26,7 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/plugins/sample.zip` | Downloadable example plugin archive |
 | GET | `/plugins/<key>/configure` | Plugin settings form |
 | GET | `/auth/login?next=/path` | Sign-in form (only when authentication is enabled) |
-| GET | `/settings` | Bind address, authentication, CORS, cache, storage and sidebar settings |
+| GET | `/settings` | Bind address, authentication, CORS, central logger, cache, storage and sidebar settings |
 | GET | `/maintenance?refresh=1` | App version/update card only (linked as "Update" in the Maintenance menu) |
 | GET | `/applog` | App log viewer (last 200 lines + Load more) plus log housekeeping (current/old logs, clear old logs) |
 | GET | `/scheduler` | Scheduler: job CRUD and task list (last run + result per job) |
@@ -132,6 +132,8 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/settings/auth/disable` | Keep credentials but stop enforcing login; redirect to `/settings` |
 | POST | `/settings/cache` | Save `enabled`, Redis/Valkey `url` and `ttl`, then reconnect; redirect to `/settings` |
 | POST | `/settings/cors` | Save `enabled` and a comma-separated `origins` allowlist; redirect to `/settings` |
+| POST | `/settings/central-logger` | Save `enabled`, `host` (IP/domain), `port`, `source` and `token` (blank keeps the saved one), then reconfigure the loguru sink; redirect to `/settings` |
+| POST | `/settings/central-logger/test` | Send one test entry to the submitted host/port/token without saving; redirect to `/settings` with the result |
 | POST | `/settings/bind-host` | Save bind IP, restart server, redirect to new address |
 | POST | `/settings/sidebar` | Save `open=1\|0`; JSON response when `Accept: application/json` |
 | POST | `/scheduler` | Create job: `name`, `job_type`, `interval`, `config` (JSON), `enabled`; redirect to `/scheduler` |

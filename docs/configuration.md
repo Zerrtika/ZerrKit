@@ -64,6 +64,32 @@ inline event attributes remain allowed through `script-src-attr 'unsafe-inline'`
 until plugins are refactored. Styles need `unsafe-inline` because the vendored
 Tailwind browser build injects them at runtime.
 
+## Central logging (optional, loguru by default)
+
+`logging_setup.configure()` always installs the local loguru file sink in
+`zerrkit/logs/`. The **Central logging (ZerrKit Logger)** card on `/settings` can
+add a second sink that sends INFO-and-higher records to a
+[ZerrKit Logger](../../zerrkit_logger/README.md) server:
+
+| Setting | Meaning |
+| --- | --- |
+| Enabled | Off by default; local loguru logging is unaffected either way |
+| IP address or domain | `127.0.0.1`, `localhost`, a LAN IP or a DNS hostname (no scheme or path) |
+| Logger port | Usually `8080` |
+| Source name | Stable key used to group entries in the Logger UI (default `zerrkit`) |
+| Ingest token | Bearer token from the Logger's Settings page |
+
+`central_logger.py` keeps a bounded queue and posts batches from one daemon
+thread with a short timeout. An unreachable Logger, bad token or full queue
+only drops remote copies; the local log file and the panel keep working, and
+no `logger` call is made from the sink (so there is no feedback loop). The token
+is stored in the `settings` table, masked on the page and never returned by an
+API. "Test connection" sends one real entry using the values currently in the
+form without saving them.
+
+Changing the settings reconfigures the sink immediately; a restart is not
+needed. Disabling the bridge removes the sink but keeps the saved token.
+
 ## Shared cache (optional, in-memory by default)
 
 `cache.py` provides `get`, `set`, `delete` and `get_or_set` for JSON-safe values.

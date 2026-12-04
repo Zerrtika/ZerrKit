@@ -38,6 +38,7 @@ try:
     import ai
     import auth
     import cache
+    import central_logger
     import db
     import host
     import logging_setup
@@ -62,8 +63,8 @@ try:
     import plugins
 except ImportError:  # when imported as a package (python -m control_panel.app)
     from . import (
-        ai, auth, cache, db, host, logging_setup, marketplace, paths,
-        scheduler, settings, version,
+        ai, auth, cache, central_logger, db, host, logging_setup, marketplace,
+        paths, scheduler, settings, version,
     )
     from loguru import logger
     from .marketplace import MarketplaceError
@@ -1857,6 +1858,40 @@ def _save_cors(form: dict[str, list[str]]) -> HTTPResponse:
     return _flash(True, message, "/settings")
 
 
+def _save_central_logger(form: dict[str, list[str]]) -> HTTPResponse:
+    raw = _field(form, "enabled").strip().lower()
+    enabled = raw in {"1", "true", "yes", "on"}
+    try:
+        state = central_logger.save(
+            raw,
+            _field(form, "host"),
+            _field(form, "port"),
+            _field(form, "token"),
+            _field(form, "source"),
+        )
+    except ValueError as exc:
+        logger.warning("Central logger settings rejected: {}", exc)
+        return _flash(False, str(exc), "/settings")
+    message = (
+        f"Central logger enabled: {state['host']}:{state['port']} "
+        f"(source {state['source']})." if enabled
+        else "Central logger disabled; loguru local file only."
+    )
+    logger.info("{}", message)
+    return _flash(True, message, "/settings")
+
+
+def _test_central_logger(form: dict[str, list[str]]) -> HTTPResponse:
+    try:
+        ok, message = central_logger.test_connection(
+            _field(form, "host"), _field(form, "port"), _field(form, "token")
+        )
+    except ValueError as exc:
+        return _flash(False, str(exc), "/settings")
+    logger.info("Central logger test: {}", message)
+    return _flash(ok, message, "/settings")
+
+
 # --- GET routes ---------------------------------------------------------------
 
 @app.get("/auth/login")
@@ -2020,6 +2055,23 @@ async def settings_page(request):
             if settings.cors_enabled() else
             '<option value="1">Enabled</option><option value="0" selected>Disabled</option>'
         )
+        central = central_logger.config()
+        central_options = (
+            '<option value="1" selected>Enabled</option><option value="0">Disabled</option>'
+            if central["enabled"] else
+            '<option value="1">Enabled</option><option value="0" selected>Disabled</option>'
+        )
+        if central["enabled"]:
+            central_status = (
+                f"Enabled - sending to {central['host']}:{central['port']} "
+                f"as source '{central['source']}'"
+            )
+            if central["has_token"]:
+                central_status += f" (token {central['token_masked']})"
+            else:
+                central_status += " (no ingest token saved)"
+        else:
+            central_status = "Disabled - loguru local file only"
         disable_form = (
             '<form method="post" action="/settings/auth/disable">'
             '<button type="submit" class="btn btn-sm btn-outline btn-error w-fit">'
@@ -2054,6 +2106,14 @@ async def settings_page(request):
                 "{{SESSION_OPTIONS}}": session_options,
                 "{{CORS_OPTIONS}}": cors_options,
                 "{{CORS_ORIGINS}}": html.escape(", ".join(settings.cors_origins()), quote=True),
+                "{{CENTRAL_OPTIONS}}": central_options,
+                "{{CENTRAL_HOST}}": html.escape(central["host"], quote=True),
+                "{{CENTRAL_PORT}}": html.escape(str(central["port"]), quote=True),
+                "{{CENTRAL_SOURCE}}": html.escape(central["source"], quote=True),
+                "{{CENTRAL_TOKEN_PLACEHOLDER}}": html.escape(
+                    central["token_masked"] or "new ingest token", quote=True
+                ),
+                "{{CENTRAL_STATUS}}": html.escape(central_status),
                 "{{CACHE_STATUS}}": cache_backend,
                 "{{CACHE_OPTIONS}}": cache_options,
                 "{{CACHE_URL}}": html.escape(str(cache_state["url"]), quote=True),
@@ -2379,6 +2439,16 @@ async def save_cors(request):
     return await _work(_save_cors, _form(request))
 
 
+@app.post("/settings/central-logger")
+async def save_central_logger(request):
+    return await _work(_save_central_logger, _form(request))
+
+
+@app.post("/settings/central-logger/test")
+async def test_central_logger(request):
+    return await _work(_test_central_logger, _form(request))
+
+
 @app.post("/settings/bind-host")
 async def save_bind_host(request):
     form = _form(request)
@@ -2456,8 +2526,12 @@ async def remove_marketplace_repository(request):
     return _flash(result["ok"], result["message"], "/plugins/marketplace")
 
 
-@app.post("/plugins/<key>/<action>")
-async def plugin_action(request, key, action):
+# POST must be registered on the exact configure URI as well as the <action>
+# pattern: Sanic resolves the static GET-only /plugins/<key>/configure route
+# first and raises 405 before ever trying the dynamic POST routes.
+@app.post("/plugins/<key>/configure", name="plugin_configure_action")
+@app.post("/plugins/<key>/<action>", name="plugin_action")
+async def plugin_action(request, key, action="configure"):
     if action not in PLUGIN_ACTIONS:
         return _not_found()
     row = await _work(plugins.get_plugin, key)

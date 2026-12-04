@@ -74,6 +74,14 @@ def configure(verbose: bool | None = None) -> None:
     if verbose:
         logger.add(sys.stderr, level="DEBUG", format=CONSOLE_FORMAT)
 
+    # Optional second sink: loguru still writes the local file above. A failed
+    # or disabled central logger never affects it.
+    try:
+        from . import central_logger
+    except ImportError:  # when control_panel/ is on sys.path
+        import central_logger
+    central_logger.apply()
+
 
 def verbose_requested() -> bool:
     """True when console logging was explicitly enabled via the environment."""
