@@ -1,8 +1,9 @@
 # Updates and the plugin marketplace
 
 Repository URLs live in `REPOSITORIES.md`. Both features use only the standard
-library, fixed HTTPS URLs, short timeouts and in-memory caches, so a network
-failure shows a warning instead of breaking the page. HTTPS fetches go through
+library, fixed HTTPS URLs, short timeouts and the shared TTL cache (in-memory
+by default, Redis/Valkey when configured), so a network failure shows a
+warning instead of breaking the page. HTTPS fetches go through
 `control_panel/http_client.py`: on macOS it adds the system CA bundle
 (`/etc/ssl/cert.pem` or `SystemRootCertificates.keychain`) to the verifying
 context, which fixes `CERTIFICATE_VERIFY_FAILED` on Python builds without their
@@ -149,7 +150,7 @@ Absolute URLs must use HTTPS with host `github.com`, `raw.githubusercontent.com`
    requirement check fails transiently (for example a CLI outside a minimal
    PATH), the saved enabled state is still restored and the check is logged;
    requirements remain enforced before a service starts.
-4. Built-in plugins cannot be replaced from the marketplace.
+4. There are no built-in plugins; all installed plugins come from a catalog or an uploaded archive.
 
 Related endpoints: `GET /plugins/marketplace`, `GET /api/version`,
 `POST /plugins/marketplace/refresh`, `POST /plugins/marketplace/install`,

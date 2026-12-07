@@ -40,7 +40,7 @@ binds to `0.0.0.0` inside the container so Docker port publishing works. Flags
 passed to `docker run` (or Compose `command:`) are forwarded to the server:
 
 ```bash
-docker run --rm -p 127.0.0.1:9000:8765 zerrtika/zerrkit:latest --port 9000
+docker run --rm -p 127.0.0.1:9000:9000 zerrtika/zerrkit:latest --port 9000
 docker run --rm -p 127.0.0.1:8765:8765 zerrtika/zerrkit:latest --verbose
 ```
 
@@ -85,7 +85,7 @@ working-tree changes), with OCI `org.opencontainers.image.*` metadata labels
 
 | Container path | Purpose |
 | --- | --- |
-| `/app/runtime` | SQLite database (`control_panel.db`) by default, service state and service logs; PostgreSQL/MySQL via `ZKIT_DB_*` |
+| `/app/runtime` | PostgreSQL (default when reachable) or SQLite fallback (`control_panel.db`) database, plus service state and service logs; select/connect with `ZKIT_DB_*` |
 | `/app/logs` | Application logs |
 
 Mount both to keep state across rebuilds. Installed plugins live in the sibling
@@ -112,7 +112,9 @@ forwarded as CLI flags, for example `--verbose`.
   step and an on-demand log viewer.
 - Plugin pages, the marketplace and the template hook system; host OS detection
   decides which plugins can be installed and enabled.
-- `/settings` (bind IP, sidebar), `/applog`, `/maintenance`, `/ai` and `/health`.
+- `/settings` (bind IP, authentication, CORS, cache, storage, named nodes and
+  sidebar), `/auth/setup` first-run login, `/scheduler`, `/plugins` plus the
+  marketplace, plugin pages, `/applog`, `/maintenance`, `/ai` and `/health`.
 - A Docker CLI with the Compose plugin is included so the Docker Toolkit can
   use a mounted `/var/run/docker.sock` to manage host containers, Compose
   projects, volumes and networks.

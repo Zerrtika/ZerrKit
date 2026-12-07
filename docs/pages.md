@@ -95,8 +95,10 @@ and the result of a settings change. The settings handler also accepts
 package ID in a separate argv list — no request data reaches winget — in its
 own console. Settings changes validate a numeric PID
 against the current process list and an interval against 1/2/3/5/10 seconds,
-then write `monitor.json` in the plugin folder. All four handlers return early
-with a Windows-only notice on other hosts.
+then write `monitor.json` in the persistent data root
+(`runtime/plugin_data/win11gamingtoolkit/`, `ZBCP_DATA_DIR` override); a legacy
+in-folder file is migrated on first load. All four handlers return early with
+a Windows-only notice on other hosts.
 
 ## Handler contract
 
@@ -164,6 +166,22 @@ fallback), flagged when that provider's credentials are missing. On `/ddns/setti
 reload; the single **Save settings** button posts the sync schedule and all
 variable edits (including added rows) together. See
 [plugins.md](plugins.md#ddns-toolkit-ddns_toolkit) for the provider details.
+
+## Docker and Reverse Proxy Toolkits
+
+**Docker Toolkit** (`docker_toolkit`, 0.0.19) groups five HTML pages —
+`/docker/containers`, `/docker/compose`, `/docker/volumes`, `/docker/networks`
+and `/docker/settings` — under `group: "Docker Toolkit"`. Actions and the
+Compose file editor post to the `/api/docker/*` JSON bridges (`service`,
+`containers`, `compose`, `volumes`, `networks`, `settings`); large file contents
+stay in the POST body through the bridge above. See [plugins.md](plugins.md)
+for details.
+
+**Reverse Proxy Toolkit** (`reverse_proxy_toolkit`, 0.1.0) groups `/proxy/caddy`,
+`/proxy/haproxy` and `/proxy/settings` under `group: "Reverse Proxy Toolkit"`
+and uses the `/api/proxy/*` JSON bridges for config, files, deployment,
+containers and global settings. It depends on Docker Toolkit and since 0.1.0
+can **deploy to a named node** configured in Settings → Nodes.
 
 ## Lifecycle
 

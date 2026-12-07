@@ -6,7 +6,7 @@ Toolkit**. These files go deeper into the local core and its extensions:
 | File | What it covers |
 | --- | --- |
 | [architecture.md](architecture.md) | Modules, request flow, DB schema, settings keys, process control, logging |
-| [configuration.md](configuration.md) | Optional authentication, Redis/Valkey cache and PostgreSQL/MySQL backends |
+| [configuration.md](configuration.md) | Authentication (on by default, first-run setup), Redis/Valkey cache and SQLite/PostgreSQL/MySQL storage (PostgreSQL default when reachable) |
 | [plugins.md](plugins.md) | Manifest fields, install/lifecycle, launchers, requirements, marketplace plugins |
 | [pages.md](pages.md) | Plugin-contributed web pages and JSON endpoints (`pages.py`) |
 | [hooks.md](hooks.md) | `{{HOOK:name}}` insertion points, registration, handlers, add/remove/update checklist |

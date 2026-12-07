@@ -6,17 +6,19 @@ is the default store when reachable, with SQLite as fallback and an explicit
 `ZKIT_DB_TYPE=sqlite` option.
 Its local core is a Sanic web app (Python 3.10+) for checking host services and
 controlling the extensions that run them. It detects the host OS, only runs
-compatible extensions, and keeps settings in a local SQLite database by default.
-There is **no authentication until you enable it in Settings** — it binds to
-`127.0.0.1` by default. PostgreSQL/MySQL and an optional Redis/Valkey cache are
-supported through the same Settings page and environment variables.
+compatible extensions, and keeps settings in PostgreSQL when a server is
+reachable, otherwise in a local SQLite database (`runtime/control_panel.db`);
+`ZKIT_DB_TYPE=sqlite` forces the file. It binds to `127.0.0.1` by default. The
+storage backend is chosen at startup from the `ZKIT_DB_*` environment variables
+(the Settings storage card is read-only); the Redis/Valkey cache, authentication
+and bind address are managed in Settings or via environment variables.
 
 ![ZerrKit homepage with enabled plugin widgets and the grouped sidebar](docs/images/homepage.png)
 
 ## Features
 
 - **Modular, plugin-driven design** — the core is a shell for extensions. Add
-  capabilities from the built-in marketplace with a **one-click Install**, or
+  capabilities from the integrated marketplace with a **one-click Install**, or
   upload a `.zip` at `/plugins/install`. Enable, disable, configure and
   uninstall plugins at any time.
 - Host OS detection and PATH requirement checks; declared platforms are
@@ -30,10 +32,14 @@ supported through the same Settings page and environment variables.
   adds `/resources`, `/processes` and the CPU/RAM navbar badge.
 - Core tooling: AI Manager, an app log viewer, settings and a maintenance page
   that checks this repository for updates.
-- Optional login/session authentication with selectable session duration,
-  exact-origin CORS and nonce-based CSP, an in-memory or Redis/Valkey cache for
-  remote lookups, and SQLite/PostgreSQL/MySQL storage. The bind address accepts
-  an IP, `localhost` or a DNS hostname (see
+- Core scheduler with local, Redis Streams and worker transports, named nodes
+  with signed peer calls, a trusted-plugin WebSocket bridge and optional Sanic
+  workers (`--workers`).
+- Authentication is **on by default** with a first-run administrator setup and
+  selectable session duration, exact-origin CORS and nonce-based CSP; disable it
+  only on a trusted network. An in-memory or Redis/Valkey cache serves remote
+  lookups and storage uses SQLite/PostgreSQL/MySQL. The bind address accepts an
+  IP, `localhost` or a DNS hostname (see
   [`docs/configuration.md`](docs/configuration.md)).
 - Console menu (TUI) and tkinter desktop GUI, both with start / stop / restart,
   update, set-IP and full-app restart actions (to apply code changes); optional
@@ -73,9 +79,10 @@ Win11GamingPerformaneMeter) are merged into Win11GamingToolkit automatically.
 
 ## Install
 
-Pick one of the three options below. They all use SQLite state (or a configured
-PostgreSQL/MySQL database), bind to `127.0.0.1` by default and have **no
-authentication until you enable it in Settings**.
+Pick one of the three options below. They use PostgreSQL when a server is
+reachable (with SQLite fallback), bind to `127.0.0.1` by default and have
+authentication **enabled by default** with first-run administrator setup;
+disable it only on a trusted network.
 
 ### From source
 
@@ -93,8 +100,8 @@ authentication until you enable it in Settings**.
      (`--workers` applies to server-only launches; TUI/GUI stay in-process).
    - Optional job worker: `python control_panel/worker.py` with
      `ZKIT_SCHEDULER_TRANSPORT=worker` and a configured Redis/Valkey cache.
-3. Open <http://127.0.0.1:8765>. A port can be passed as the first argument to
-   the launchers (default `8765`).
+3. Open <http://127.0.0.1:8765> and create the administrator on first launch. A
+   port can be passed as the first argument to the launchers (default `8765`).
 4. For marketplace plugins, keep `zerrkit_plugins` as a sibling folder
    (override with `ZBCP_PLUGINS_ROOT`), or upload archives at `/plugins/install`.
 
@@ -115,11 +122,13 @@ authentication until you enable it in Settings**.
 
 ### Docker
 
-1. Four Compose examples are provided: `docker-compose.example.yml` and
+1. Five Compose examples are provided: `docker-compose.example.yml` and
    `docker-compose.sqlite.example.yml` (app + SQLite),
-   `docker-compose.valkey-postgres.example.yml` (app + PostgreSQL + Valkey), and
+   `docker-compose.valkey-postgres.example.yml` (app + PostgreSQL + Valkey),
    `docker-compose.full.example.yml` (app + PostgreSQL + Valkey + ZerrKit
-   Logger). Change the example passwords and tokens before using them.
+   Logger), and `docker-compose.worker.example.yml` (app + PostgreSQL + Valkey +
+   the stateless Go worker). Change the example passwords and tokens before
+   using them.
 2. The app binds `0.0.0.0` inside the container so Docker can publish the port;
    Compose maps it to the **host's loopback only** and mounts `runtime/` and
    `logs/` for persistence.
@@ -127,7 +136,9 @@ authentication until you enable it in Settings**.
    Keep the Compose loopback binding; login can be disabled in Settings only on
    a trusted network.
    Plugin processes started from the UI run inside the container and cannot
-   control the host OS.
+   control the host OS. With `/var/run/docker.sock` mounted, the Docker Toolkit
+   manages the host daemon (root-equivalent access to the host), so keep the
+   published port on a trusted network.
 
 Full guides are in [`docs/README.md`](docs/README.md).
 
@@ -143,9 +154,9 @@ Planned directions for the toolkit (not yet available):
 - **Backup toolkit** — scheduled and manual backups of host files, databases and
   plugin state, with restore and retention rules.
 - **Multi-host management** — register several hosts and control them from one
-  panel. The staged plan is in the workspace `multinode.md`; single-node
-  groundwork (`--workers`, Redis Streams and `control_panel/worker.py`) is already
-  available.
+  panel. Named nodes, signed peer calls, a Go worker and node-aware proxy
+  deployment are already available; broader cross-panel management remains
+  planned. The staged plan is in the workspace `multinode.md`.
 - **Core Linux system management** — services, packages, logs and system
   settings on Linux hosts.
 

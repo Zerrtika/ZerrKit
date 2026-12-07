@@ -69,7 +69,7 @@ in [updates.md](updates.md).
   `zerrkit_plugins/plugins/simplereverseproxy/.panel-config.json` on each start;
   `main.py` uses the same `source_*` / `target_*` names and accepts CLI
   overrides for manual runs and tests. An unconfigured proxy has port 0 and
-  refuses to start until the addresses are saved. Version 0.0.2 sets
+  refuses to start until the addresses are saved. Version 0.0.3 sets
   `home_widget_only` and contributes its homepage card through the
   `home_widgets` hook (`pages.py` + `home_widget.html`), reusing the core card's
   data attributes so Start/Stop/Restart, details and the log modal still work.
@@ -103,18 +103,21 @@ old rows and folders are removed, saved DNS/monitor state is preserved, and the
 new row inherits the enabled flag.
 
 It is `type: widget`, `port: 0`, with no launcher, a Windows-only platform
-declaration and a `powershell` PATH requirement. Widget plugins are treated as
-host-independent by the core installer, so handlers check `host.IS_WINDOWS`,
-show a "Windows-only" notice and reject actions elsewhere. System-wide changes
+declaration and a `powershell` PATH requirement. Declared platforms are
+authoritative for widget plugins too: install and enable are rejected on
+non-Windows hosts (only legacy widget rows with no `platforms` at all are
+host-independent). Handlers still check `host.IS_WINDOWS` and show a
+"Windows-only" notice. System-wide changes
 (HKLM keys, `sc`, `powercfg`, `netsh`, `winget`) and GPU/thermal counters need
 the panel to run as Administrator; the pages display that state.
 
 `pages.py` loads three isolated modules (`pages_tweaks.py`, `pages_dns.py`,
 `pages_performance.py`) and re-exports their handlers. The performance module
 adds `collect.ps1`; the user's PID, interval and on/off state live in
-`runtime/plugin_data/win11gamingtoolkit/monitor.json`, and the DNS module keeps
-custom resolvers in `dns_settings.json` in the same folder (older in-folder
-files are migrated on first load, so marketplace updates preserve them).
+`runtime/plugin_data/win11gamingtoolkit/monitor.json` (`ZBCP_DATA_DIR`
+override), and the DNS module keeps custom resolvers in `dns_settings.json` in
+the same folder (older in-folder files are migrated on first load, so
+marketplace updates preserve them).
 Readings live in memory (last 60 samples) and reset when a setting changes; the
 page draws its own inline SVG graphs, so it needs no JavaScript dependency.
 
@@ -177,7 +180,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.0.16)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.0)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
@@ -217,7 +220,7 @@ plugin must be installed and enabled first.
   Toolkit. A `home_widgets` card shows deployed/running counts and offers
   **Deploy all enabled**.
 
-## DDNS Toolkit (`ddns_toolkit`, 0.0.6)
+## DDNS Toolkit (`ddns_toolkit`, 0.0.7)
 
 A cross-platform dashboard plugin (`type: widget`, `port: 0`, no launcher,
 empty platform launchers) that manages dynamic-DNS endpoints. It declares the

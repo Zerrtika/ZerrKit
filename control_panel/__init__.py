@@ -1,1 +1,1 @@
-"""ZerrKit - Power User Toolkit local web app (no authentication)."""
+"""ZerrKit - Power User Toolkit local web app (authentication on by default)."""

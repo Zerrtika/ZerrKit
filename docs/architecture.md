@@ -12,7 +12,7 @@
 | `control_panel/services.py` | DB-backed service specs, port status, start/stop/restart, service logs |
 | `control_panel/plugins.py` | Manifest validation, zip install, enable/disable/configure, plugin path resolution, page/hook registries |
 | `control_panel/db.py` | SQLite/PostgreSQL/MySQL schema, short-lived connections, portable upserts |
-| `control_panel/auth.py` | Optional login: PBKDF2 hashes, signed session cookies, failed-login throttle |
+| `control_panel/auth.py` | Login on by default: PBKDF2 hashes, signed session cookies, failed-login throttle |
 | `control_panel/cache.py` | Shared TTL cache: in-memory default, optional Redis/Valkey backend plus the scheduler's job stream |
 | `control_panel/http_client.py` | Verifying HTTPS helper; adds macOS system CAs for update/marketplace/AI fetches |
 | `control_panel/settings.py` | Bind IP and sidebar default state |
@@ -37,10 +37,12 @@ that split.
    are `async`, but DB/process/template work is delegated with `asyncio.to_thread`
    so the event loop stays responsive. Core routes always win over plugin paths.
 2. `_security_context` creates a per-request CSP nonce; `_cors_preflight`
-   answers allowed `OPTIONS` requests. When authentication is enabled (off by
-   default), `_auth_guard` verifies the signed `zkit_session` cookie before any
-   route runs. Pages redirect to `/auth/login`; `/api/*` and JSON requests get
-   `401`. `/health`, `/static/*` and the two auth routes stay public. A response
+   answers allowed `OPTIONS` requests. Authentication is on by default;
+   `_auth_guard` verifies the signed `zkit_session` cookie before any route
+   runs. Pages redirect to `/auth/login`; `/api/*` and JSON requests get `401`.
+   `/health`, `/static/*`, `/auth/setup`, `/auth/login` and `/auth/logout` stay
+   public; `/api/node/*` and `/api/nodes/result` authenticate via
+   `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers. A response
    middleware adds the nonce-based CSP plus hardening headers and allowed CORS
    headers.
 3. Unknown GET paths fall through to a catch-all route, which checks
@@ -96,7 +98,10 @@ By default the scheduler dispatches jobs in one in-process thread. Set
 `zerrkit:jobs` Redis/Valkey stream and consume them from the `zerrkit-workers`
 group, or `worker` to publish only. `python control_panel/worker.py` runs a
 dedicated consumer with no HTTP server; it is the first step toward the phased
-multi-node plan in `multinode.md`. A failed broker connection degrades to local
+multi-node plan in `multinode.md`. A stateless Go worker in the separate
+`zerrkit_worker/` repository can consume the same stream for fixed no-op and
+HTTP-check jobs on named nodes; `docker-compose.worker.example.yml` runs it with
+PostgreSQL, Valkey and the panel. A failed broker connection degrades to local
 execution instead of breaking the panel, and `job_runs` stays the single source
 of truth for results. No new dependency is needed: the stream uses the same
 approved redis-py client as the cache.
@@ -132,7 +137,8 @@ functions, so they offer the same actions: web server start/stop/restart (plus
 open-in-browser in the TUI), service start/stop/restart, check for update,
 guarded `git pull --ff-only` when this is a git checkout, and set bind IP (saved
 and applied immediately when the server is running). The TUI menu has options
-1–7 and 0; the GUI uses tkinter widgets instead.
+1–9 and 0 (8 Restart app, 9 Restart & start server); the GUI has matching
+buttons.
 
 `gui.py` keeps the UI responsive by running server actions, service actions,
 version checks and IP restarts in worker threads. Results are passed back
@@ -141,7 +147,8 @@ statuses refresh every two seconds. Only the main thread touches tkinter.
 
 ## Storage (`runtime/control_panel.db` by default)
 
-`ZKIT_DB_TYPE` selects `sqlite` (default), `postgres` or `mysql`; the other
+With no `ZKIT_DB_TYPE`, PostgreSQL is used when reachable and SQLite is the
+fallback; `ZKIT_DB_TYPE=sqlite|postgres|mysql` forces a backend. The other
 `ZKIT_DB_*` variables supply the server host, port, database name and
 credentials. All backends share the same tables and queries — placeholders,
 upserts and `AUTO_INCREMENT`/identity columns are adapted in `db.py`. The
@@ -150,15 +157,19 @@ backend is chosen once at startup; switching it does not migrate data.
 - `settings`: key/value rows. Known keys: `bind_host`, `sidebar_open`,
   `auth_enabled`, `auth_username`, `auth_password_hash`, `auth_secret`,
   `auth_session_seconds`, `cors_enabled`, `cors_origins`, `cache_enabled`,
-  `cache_url`, `cache_ttl`, `plugin_repositories` (JSON list of custom catalogs). Legacy
-  `<plugin_key>_seeded` rows are removed by `db.init_db()`.
+  `cache_url`, `cache_ttl`, `plugin_repositories` (JSON list of custom catalogs),
+  `node_registry` (named nodes), `scheduler_transport` (`local`, `stream` or
+  `worker`), `central_logger_enabled`, `central_logger_host`,
+  `central_logger_port`, `central_logger_token`, `central_logger_source`.
+  Legacy `<plugin_key>_seeded` rows are removed by `db.init_db()`.
 - `ai_keys`: one row per AI provider (`provider`, `api_key`, `base_url`,
   `updated_at`). Keys are plain text in this local DB; `ai.py` masks them for
   display and never puts them in a response or a log line.
 - `plugins`: one row per installed plugin. Notable columns: `key`, `name`,
   `rel_dir`, `platforms`, `requirements`, `plugin_type`, `host`, `port`,
   `start_timeout`, `enabled`, `config`, `show_json_config`, `pages`, `hooks`,
-  `builtin`, `installed_at`. JSON-in-text columns are decoded by
+  `builtin`, `installed_at`, `version`, `author`, `description`,
+  `dependencies`, `home_widget_only`. JSON-in-text columns are decoded by
   `plugins._decode()`.
 - `service_state`: persisted launcher PID (`pgid` column, a legacy name) and
   `started_at` per service key.
@@ -263,9 +274,10 @@ stored as JSON in `settings.plugin_repositories`. Custom catalogs are validated
 before saving (HTTPS, no credentials/query/fragment, parseable catalog, at least
 one valid entry), archives may only be fetched from the catalog's own host, and
 final redirect URLs are rechecked. Each repository has its own ten-minute cache
-key so refreshing one does not disturb the others; duplicate plugin keys are
-kept and disambiguated by the repository identifier posted with the install
-form. See [updates.md](updates.md) for the catalog format.
+key so refreshing one does not disturb the others, and a forced refresh
+bypasses all of them; duplicate plugin keys are kept and disambiguated by the
+repository identifier posted with the install form. See
+[updates.md](updates.md) for the catalog format.
 
 ## Logging
 

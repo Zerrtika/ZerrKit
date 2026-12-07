@@ -1,14 +1,17 @@
 # HTTP endpoints
 
-Routes are served by Sanic (`app.py`); every response carries `Cache-Control:
-no-store` and `X-Content-Type-Options: nosniff`. Keys in paths are resolved
+Routes are served by Sanic (`app.py`); dynamic responses carry `Cache-Control:
+no-store` and `X-Content-Type-Options: nosniff`, while `/static/*` is cached
+publicly for ten minutes. Keys in paths are resolved
 through DB-backed registries; request data never becomes a command or filesystem
 path. Plugin-contributed paths exist only while the owning plugin is enabled
 (see [pages.md](pages.md)). A final catch-all POST route dispatches form bodies
-to enabled plugin JSON pages; every other POST route above wins over it. When
-optional authentication is enabled, `_auth_guard` runs before every route:
+to enabled plugin JSON pages; every other POST route above wins over it.
+Authentication is on by default; `_auth_guard` runs before every route:
 pages redirect to `/auth/login?next=…`, while `/api/*` and JSON requests return
-`401`. `/health`, `/static/*`, `/auth/login` and `/auth/logout` stay public.
+`401`. `/health`, `/static/*`, `/auth/setup`, `/auth/login` and `/auth/logout`
+stay public; node routes (`/api/node/*`, `/api/nodes/result`) authenticate via
+`X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers instead.
 
 An unknown path returns a themed HTML 404 page (`templates/not_found.html`
 inside the normal page shell) when the client accepts `text/html`; API and
@@ -27,7 +30,7 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/plugins/<key>/configure` | Plugin settings form |
 | GET | `/auth/setup?next=/path` | First-run administrator setup (only while no password exists) |
 | GET | `/auth/login?next=/path` | Sign-in form (authentication is enabled by default) |
-| GET | `/settings` | Bind address, authentication, CORS, central logger, cache, storage and sidebar settings |
+| GET | `/settings` | Bind address, authentication, CORS, central logger, cache, storage, named nodes (Nodes card) and sidebar settings |
 | GET | `/maintenance?refresh=1` | App version/update card only (linked as "Update" in the Maintenance menu) |
 | GET | `/applog` | App log viewer (last 200 lines + Load more) plus log housekeeping (current/old logs, clear old logs) |
 | GET | `/scheduler` | Scheduler: job CRUD and task list (last run + result per job) |

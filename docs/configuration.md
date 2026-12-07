@@ -4,20 +4,22 @@ These settings change how the panel is exposed and protected, caches remote data
 and stores state. All of them are local to this core app; plugin state is
 unchanged.
 
-## Authentication (optional, off by default)
+## Authentication (on by default)
 
-A fresh install keeps the documented behaviour: no login, bound to
-`127.0.0.1`. Open `/settings` and use the **Authentication** card to set a
-username (3–32 letters, digits or `. _ @ -`) and a password (at least 8
-characters), then choose **Enabled** and save. Passwords are stored as
+A fresh install redirects to `/auth/setup` to create the first administrator;
+the panel is not usable until that account exists. A username (3–32 letters,
+digits or `. _ @ -`) and a password (at least 8 characters) are stored as
 `pbkdf2_sha256$<iterations>$<salt>$<hash>` values in the main DB — never in
-plain text and never in a log line.
+plain text and never in a log line. The **Authentication** card in `/settings`
+can change credentials or disable login on a trusted network.
 
-When enabled:
+With authentication on:
 
-- Every page and API route except `/health`, `/static/*`, `/auth/login` and
-  `/auth/logout` requires a signed session cookie (`zkit_session`, HTTP-only,
-  `SameSite=Lax`, `Secure` only when the request itself is HTTPS).
+- Every page and API route except `/health`, `/static/*`, `/auth/setup`,
+  `/auth/login` and `/auth/logout` requires a signed session cookie
+  (`zkit_session`, HTTP-only, `SameSite=Lax`, `Secure` only when the request
+  itself is HTTPS). Node routes (`/api/node/*`, `/api/nodes/result`) instead
+  authenticate with `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers.
 - Unauthenticated page requests redirect to `/auth/login?next=…`; JSON requests
   (anything under `/api/` or with `Accept: application/json`) get `401` with
   `{"error": "Authentication required."}`.
@@ -28,8 +30,8 @@ When enabled:
   the cookie.
 - Five failed attempts from one IP within a minute are throttled with a short
   message on the login page. Failed logins are logged without the password.
-- `/health` deliberately stays public for container health checks and the
-  navbar's backend badge.
+- `/health` deliberately stays public for container health checks; the
+  navbar's backend badge uses `/api/live` instead.
 
 Disabling authentication keeps the saved credentials so it can be turned back
 on without retyping them; the current session cookie simply stops being
@@ -132,7 +134,11 @@ gated to the primary worker.
   root. `ZKIT_SCHEDULER_TRANSPORT=worker` is the one-command switch.
   A stateless Go worker is also published at
   <https://github.com/Zerrtika/zerrkit_worker>; it handles fixed/no-op and HTTP
-  check jobs on named nodes and reports results to `/api/nodes/result`.
+  check jobs on named nodes and reports results to `/api/nodes/result`. Its
+  `docker-compose.example.yml` runs Valkey, a panel and that worker together;
+  the main app's `docker-compose.worker.example.yml` adds PostgreSQL to the same
+  stack. Register the worker's key and secret under **Settings → Nodes** and
+  give jobs `{"action": "noop", "node": "<key>"}` so the Go worker claims them.
 
 ## Nodes (multi-node)
 
@@ -150,7 +156,7 @@ logs a warning; pages and job results keep working. No new runtime dependency
 is needed. See [architecture.md](architecture.md#scheduler-transports-and-the-job-worker)
 and the workspace `multinode.md` plan for the staged multi-node path.
 
-## Storage backends (SQLite by default)
+## Storage backends (PostgreSQL when reachable, SQLite fallback)
 
 `db.py` selects the backend once at startup. With no `ZKIT_DB_TYPE`, it probes
 PostgreSQL with a 2-second timeout and uses it when reachable; otherwise it
