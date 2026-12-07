@@ -26,8 +26,8 @@ RUN mkdir -p runtime/logs logs
 # The app binds to 127.0.0.1 by default on a host. Inside a container it must
 # listen on all interfaces for Docker port publishing to work; publish the
 # container port to 127.0.0.1 on the host (see docker-compose.example.yml).
-# Authentication is off by default — enable it in Settings before exposing the
-# published port publicly.
+# Authentication is on by default with a first-run setup; keep the published
+# port on a trusted network.
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

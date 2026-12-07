@@ -5,11 +5,11 @@ A local web control panel for host services and marketplace plugins, built with
 services, enables and configures plugins, and ships a console TUI plus a Tkinter
 GUI in the standalone builds.
 
-> **Security:** authentication is **off by default** and can be enabled in
-> Settings. On a normal host the app binds to `127.0.0.1`. Inside the container
-> it binds to `0.0.0.0` so Docker port publishing works — always publish to the
-> host's loopback address (`127.0.0.1:8765:8765`), enable login before exposing
-> the port, and never expose it on an untrusted network.
+> **Security:** authentication is **enabled by default** with a first-run setup
+> flow; it can be disabled in Settings on a trusted network. On a normal host the
+> app binds to `127.0.0.1`. Inside the container it binds to `0.0.0.0` so Docker
+> port publishing works — always publish to the host's loopback address
+> (`127.0.0.1:8765:8765`) and never expose the port on an untrusted network.
 
 ## Quick start
 
@@ -25,9 +25,9 @@ docker run -d \
 ```
 
 Mounting the Docker socket lets the Docker Toolkit manage the host daemon. It
-also grants **root-equivalent access to the host** — enable authentication in
-Settings and keep the published port on a trusted network. Omit the socket
-mount if you do not use the Docker plugins.
+also grants **root-equivalent access to the host** — keep authentication
+enabled (it is on by default) and keep the published port on a trusted network.
+Omit the socket mount if you do not use the Docker plugins.
 
 Open <http://127.0.0.1:8765>. The container publishes port **8765** and includes
 a healthcheck on `/health`.
