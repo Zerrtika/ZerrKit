@@ -113,13 +113,54 @@ once and transparently degrades to the in-memory backend; no page is blocked.
 overrides `ZKIT_CACHE_ENABLED`, `ZKIT_CACHE_URL` and `ZKIT_CACHE_TTL` are read
 before saved settings.
 
+## Scheduler transport and workers
+
+`ZKIT_WORKERS` (or `--server --workers N`, 1–16) selects how many Sanic worker
+processes serve HTTP. It applies to server-only launches; the TUI and GUI own a
+single in-process server so their bind-IP restart still works. Job dispatch is
+gated to the primary worker.
+
+`ZKIT_SCHEDULER_TRANSPORT` (or the `scheduler_transport` setting) is `local`
+(default), `stream` or `worker`:
+
+- `local` — the panel's scheduler thread executes jobs directly.
+- `stream` — job ids are published to `zerrkit:jobs` and consumed by the
+  `zerrkit-workers` group in this process.
+- `worker` — the panel only publishes; run
+  `python control_panel/worker.py` beside it to consume jobs. The worker needs
+  the Redis/Valkey cache configured above and reads the same DB and plugin data
+  root. `ZKIT_SCHEDULER_TRANSPORT=worker` is the one-command switch.
+  A stateless Go worker is also published at
+  <https://github.com/Zerrtika/zerrkit_worker>; it handles fixed/no-op and HTTP
+  check jobs on named nodes and reports results to `/api/nodes/result`.
+
+## Nodes (multi-node)
+
+Settings → **Nodes** stores a user-chosen display name, a stable key, a fixed
+panel URL and a shared secret for each remote host. Browser requests select a
+node key; the address and token always come from this registry. Peer panels
+accept calls at `/api/node/ping` and `/api/node/proxy/deploy` when the
+`X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers match. The Reverse Proxy Toolkit
+offers a **Deploy to node** selector and a default node in its global settings.
+A scheduled job's JSON config may include `{"node": "<key>", "action": "noop"}`
+to route it to a Go worker for that node.
+
+If the broker is unreachable, the scheduler falls back to local execution and
+logs a warning; pages and job results keep working. No new runtime dependency
+is needed. See [architecture.md](architecture.md#scheduler-transports-and-the-job-worker)
+and the workspace `multinode.md` plan for the staged multi-node path.
+
 ## Storage backends (SQLite by default)
 
-`db.py` selects the backend once at startup:
+`db.py` selects the backend once at startup. With no `ZKIT_DB_TYPE`, it probes
+PostgreSQL with a 2-second timeout and uses it when reachable; otherwise it
+falls back to SQLite. Set `ZKIT_DB_TYPE=sqlite` explicitly to keep the local
+file even when a Postgres server is available.
 
 | `ZKIT_DB_TYPE` | Backend | Connection variables |
 | --- | --- | --- |
-| `sqlite` (default, also for unset/invalid values) | `runtime/control_panel.db` | none |
+| unset | PostgreSQL if reachable, else SQLite | see below |
+| `sqlite` | `runtime/control_panel.db` | none |
 | `postgres` / `postgresql` / `pg` | PostgreSQL | `ZKIT_DB_HOST` (default `127.0.0.1`), `ZKIT_DB_PORT` (`5432`), `ZKIT_DB_NAME` (`zerrkit`), `ZKIT_DB_USER`, `ZKIT_DB_PASSWORD` |
 | `mysql` / `mariadb` | MySQL / MariaDB | `ZKIT_DB_HOST`, `ZKIT_DB_PORT` (`3306`), `ZKIT_DB_NAME`, `ZKIT_DB_USER`, `ZKIT_DB_PASSWORD` |
 

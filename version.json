@@ -1,4 +1,4 @@
 {
-  "version": "0.0.9",
-  "notes": "Optional central logging bridge to ZerrKit Logger by IP or domain; loguru stays the default."
+  "version": "0.1.0",
+  "notes": "Secure defaults (auth by default, PostgreSQL when reachable), named nodes with signed peer calls, Redis Streams/Python+Go workers, Sanic workers, Credentials and SSH toolkits, and node-aware proxy deployment."
 }

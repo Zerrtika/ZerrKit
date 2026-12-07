@@ -9,7 +9,7 @@ on:
       tag:
         description: 'Release tag (e.g. v0.0.9)'
         required: true
-        default: 'v0.0.9'
+        default: 'v0.1.0'
 
 permissions:
   contents: write
@@ -89,8 +89,8 @@ jobs:
             GUI binaries for Windows, macOS and Linux (${{ env.TAG }}).
 
             The panel also runs as a web server: `python control_panel/app.py`.
-            On a host it binds to 127.0.0.1 and has no authentication until you
-            enable it in Settings. Docker images are published separately as
-            `zerrtika/zerrkit:${{ env.TAG }}` and `latest`.
+            On a host it binds to 127.0.0.1; authentication is enabled by
+            default with a first-run setup. Docker images are published
+            separately as `zerrtika/zerrkit:<version>` and `latest`.
           files: assets/*
           generate_release_notes: true

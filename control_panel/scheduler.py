@@ -14,6 +14,7 @@ manifest change is needed, exactly like the optional ``nav_status`` hook.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -24,8 +25,9 @@ from typing import Any, Callable
 from loguru import logger
 
 try:
-    from . import db, plugins, services
+    from . import cache, db, plugins, services
 except ImportError:  # when control_panel/ is on sys.path
+    import cache
     import db
     import plugins
     import services
@@ -33,6 +35,9 @@ except ImportError:  # when control_panel/ is on sys.path
 TICK_SECONDS = 5
 KEEP_RUNS = 100
 TYPE_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+TRANSPORT_KEY = "scheduler_transport"
+TRANSPORT_ENV = "ZKIT_SCHEDULER_TRANSPORT"
+TRANSPORTS = ("local", "stream", "worker")
 
 INTERVAL_OPTIONS: tuple[tuple[int, str], ...] = (
     (60, "Every minute"),
@@ -61,7 +66,30 @@ BUILTIN_JOB_TYPES: dict[str, dict[str, Any]] = {
 _lock = threading.RLock()
 _stop_event = threading.Event()
 _thread: threading.Thread | None = None
+_consumer: threading.Thread | None = None
+_consumer_stop = threading.Event()
 _running: set[int] = set()
+
+
+def transport() -> str:
+    """local threads, Redis Streams with a local consumer, or worker-only."""
+    value = (os.environ.get(TRANSPORT_ENV, "").strip().lower()
+             or str(db.get_setting(TRANSPORT_KEY, "local") or "local").strip().lower())
+    return value if value in TRANSPORTS else "local"
+
+
+def should_run_in_panel() -> bool:
+    """Dedicated worker mode leaves all job execution to the worker process."""
+    return transport() != "worker"
+
+
+def transport_status() -> dict[str, Any]:
+    mode = transport()
+    return {
+        "transport": mode,
+        "stream_available": cache.stream_available(),
+        "worker_only": mode == "worker",
+    }
 
 
 # --- small helpers ---------------------------------------------------------------
@@ -289,9 +317,10 @@ def _normalize_result(result: Any) -> tuple[bool, str, str]:
     return ok, message, output[:db.MAX_JOB_OUTPUT]
 
 
-def _execute(job_id: int) -> None:
+def _execute(job_id: int, run_id: int | None = None) -> None:
     started = _now_text()
-    run_id = db.insert_job_run(job_id, started)
+    if run_id is None:
+        run_id = db.insert_job_run(job_id, started)
     ok, message, output = True, "", ""
     try:
         job = db.get_scheduled_job(job_id)
@@ -320,17 +349,61 @@ def _execute(job_id: int) -> None:
             _running.discard(job_id)
 
 
-def _execute_async(job_id: int) -> bool:
-    """Queue a job run. Returns False when that job is already running."""
+def _execute_local(job_id: int, run_id: int | None = None) -> bool:
+    """Start a job in this process; False when it is already running here."""
     with _lock:
         if job_id in _running:
             return False
         _running.add(job_id)
     thread = threading.Thread(
-        target=_execute, args=(job_id,), name=f"zbc-job-{job_id}", daemon=True
+        target=_execute, args=(job_id, run_id), name=f"zbc-job-{job_id}", daemon=True
     )
     thread.start()
     return True
+
+
+def _enqueue(job_id: int) -> bool:
+    """Publish a fixed job id to the selected transport (never a command)."""
+    mode = transport()
+    if mode in {"stream", "worker"} and cache.stream_available():
+        job = db.get_scheduled_job(job_id)
+        config = _decode(job["config"]) if job else {}
+        node = str(
+            config.get("node") or db.get_setting("default_node", "local") or "local"
+        ).strip().lower()
+        try:
+            run_id = db.insert_job_run(job_id, _now_text())
+        except Exception:
+            run_id = None
+        fields = {
+            "job_id": str(job_id),
+            "run_id": str(run_id or 0),
+            "node_id": node,
+            "action": str(config.get("action") or "noop")[:60],
+            "config": json.dumps(config, ensure_ascii=False)[:db.MAX_JOB_OUTPUT],
+        }
+        if cache.stream_add(job_id, fields=fields):
+            return True
+        logger.warning("Redis Streams unavailable; running job {} locally", job_id)
+        return _execute_local(job_id, run_id)
+    return _execute_local(job_id)
+
+
+def _consume() -> None:
+    """Consumer group loop: one worker handles each queued job id."""
+    consumer = f"zbc-{os.getpid()}"
+    if not cache.stream_setup():
+        logger.warning("Redis Streams consumer could not start; jobs run locally")
+        return
+    while not _consumer_stop.wait(0.25):
+        for message_id, fields in cache.stream_read(consumer, count=5, block_ms=500):
+            try:
+                job_id = int(fields.get("job_id", ""))
+            except (TypeError, ValueError):
+                job_id = 0
+            if job_id:
+                _execute_local(job_id)
+            cache.stream_ack(message_id)
 
 
 def run_now(job_id: int) -> bool:
@@ -338,7 +411,7 @@ def run_now(job_id: int) -> bool:
     db.init_db()
     if db.get_scheduled_job(job_id) is None:
         raise ValueError("Job not found.")
-    return _execute_async(job_id)
+    return _enqueue(job_id)
 
 
 def run_log(job_id: int, limit: int = 50) -> dict[str, Any]:
@@ -362,7 +435,7 @@ def _dispatch_due() -> None:
             continue
         # Advance before launching so a slow job cannot run twice in one tick.
         db.update_scheduled_job(job["id"], {"next_run_at": _future_text(interval)})
-        _execute_async(int(job["id"]))
+        _enqueue(int(job["id"]))
 
 
 def _loop() -> None:
@@ -374,25 +447,54 @@ def _loop() -> None:
 
 
 def start() -> None:
-    """Start the scheduler once per process; safe to call repeatedly."""
-    global _thread
+    """Start dispatch (and an optional stream consumer) once per process."""
+    global _thread, _consumer
     db.init_db()
     with _lock:
         if _thread is not None and _thread.is_alive():
             return
         _stop_event.clear()
+        _consumer_stop.clear()
         _thread = threading.Thread(target=_loop, name="zbc-scheduler", daemon=True)
         _thread.start()
-    logger.info("Scheduler started (tick {}s)", TICK_SECONDS)
+        if transport() in {"stream", "worker"} and cache.stream_available():
+            _consumer = threading.Thread(
+                target=_consume, name="zbc-job-consumer", daemon=True
+            )
+            _consumer.start()
+    logger.info("Scheduler started (tick {}s, transport {})", TICK_SECONDS, transport())
+
+
+def start_consumer_only() -> None:
+    """Dedicated worker: consume queued job ids without dispatching locally."""
+    global _consumer
+    db.init_db()
+    if not cache.stream_available():
+        raise RuntimeError(
+            "Redis/Valkey is required for worker mode (enable it in Settings "
+            "or set ZKIT_CACHE_ENABLED=1 and ZKIT_CACHE_URL)."
+        )
+    with _lock:
+        if _consumer is not None and _consumer.is_alive():
+            return
+        _consumer_stop.clear()
+        _consumer = threading.Thread(
+            target=_consume, name="zbc-job-consumer", daemon=True
+        )
+        _consumer.start()
+    logger.info("Job worker started (consumer group {})", cache.JOB_GROUP)
 
 
 def stop() -> None:
     """Stop dispatch; in-flight job threads finish and record their result."""
-    global _thread
+    global _thread, _consumer
     with _lock:
-        thread = _thread
-        _thread = None
+        thread, consumer = _thread, _consumer
+        _thread, _consumer = None, None
     _stop_event.set()
+    _consumer_stop.set()
     if thread is not None and thread.is_alive():
         thread.join(timeout=5)
+    if consumer is not None and consumer.is_alive():
+        consumer.join(timeout=3)
     logger.info("Scheduler stopped")

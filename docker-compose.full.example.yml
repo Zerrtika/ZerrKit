@@ -1,0 +1,93 @@
+# Full stack: ZerrKit + PostgreSQL + Valkey + ZerrKit Logger.
+#
+# Change every password/token before use. All ports are published on the host
+# loopback only. Authentication is enabled by default on both web UIs: create
+# the ZerrKit administrator at http://127.0.0.1:8765 and sign in to the logger
+# at http://127.0.0.1:8080 with ZKLOG_ADMIN_USER / ZKLOG_ADMIN_PASSWORD.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zerrkit
+      POSTGRES_USER: zerrkit
+      POSTGRES_PASSWORD: change-me
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zerrkit -d zerrkit"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--requirepass", "change-me"]
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "change-me", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zerrkit-logger:
+    image: zerrtika/zerrkit_logger:0.1.0
+    container_name: zerrkit-logger
+    restart: unless-stopped
+    depends_on: []
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - logger-data:/data
+    environment:
+      ZKLOG_ADDR: "0.0.0.0:8080"
+      ZKLOG_DATA_DIR: "/data"
+      ZKLOG_ADMIN_USER: "admin"
+      ZKLOG_ADMIN_PASSWORD: "change-me"
+      ZKLOG_INGEST_TOKENS: "zerrkit-panel-token"
+      ZKLOG_MAX_ENTRIES: "50000"
+      ZKLOG_RETENTION_HOURS: "0"
+      ZKLOG_SESSION_HOURS: "24"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  zerrkit:
+    image: zerrtika/zerrkit:0.1.0
+    container_name: zerrkit
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      zerrkit-logger:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      ZKIT_DB_TYPE: postgres
+      ZKIT_DB_HOST: postgres
+      ZKIT_DB_PORT: "5432"
+      ZKIT_DB_NAME: zerrkit
+      ZKIT_DB_USER: zerrkit
+      ZKIT_DB_PASSWORD: change-me
+      ZKIT_CACHE_ENABLED: "1"
+      ZKIT_CACHE_URL: valkey://:change-me@valkey:6379/0
+      ZKIT_CACHE_TTL: "300"
+      ZKIT_SCHEDULER_TRANSPORT: stream
+      ZBCP_VERBOSE: "0"
+    volumes:
+      - ./runtime:/app/runtime
+      - ./logs:/app/logs
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  postgres-data:
+  valkey-data:
+  logger-data:

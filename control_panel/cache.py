@@ -92,6 +92,38 @@ class _RedisBackend:
     def delete(self, key: str) -> None:
         self.client.delete(key)
 
+    # Redis Streams are used by the scheduler's optional out-of-process job
+    # transport. Same connection, same approved redis-py dependency.
+    def stream_setup(self, stream: str, group: str) -> None:
+        try:
+            self.client.xgroup_create(stream, group, id="0", mkstream=True)
+        except Exception as exc:
+            if "BUSYGROUP" not in str(exc):
+                raise
+
+    def stream_add(self, stream: str, job_id: int, fields: dict[str, str] | None = None) -> None:
+        payload = fields or {"job_id": str(int(job_id))}
+        payload.setdefault("job_id", str(int(job_id)))
+        self.client.xadd(stream, payload)
+
+    def stream_read(
+        self, stream: str, group: str, consumer: str, count: int = 10, block_ms: int = 1000
+    ) -> list[tuple[str, dict[str, str]]]:
+        reply = self.client.xreadgroup(
+            group, consumer, {stream: ">"}, count=count, block=block_ms
+        )
+        result: list[tuple[str, dict[str, str]]] = []
+        for _name, messages in reply or []:
+            for message_id, fields in messages:
+                result.append((str(message_id), dict(fields)))
+        return result
+
+    def stream_ack(self, stream: str, group: str, message_id: str) -> None:
+        self.client.xack(stream, group, message_id)
+
+
+JOB_STREAM = "zerrkit:jobs"
+JOB_GROUP = "zerrkit-workers"
 
 _backend: Any = _MemoryBackend()
 _backend_name = "memory"
@@ -241,6 +273,61 @@ def delete(key: str) -> None:
     try:
         _backend.delete(key)
     except Exception:
+        _degrade()
+
+
+def stream_available() -> bool:
+    """True only when a live Redis/Valkey backend backs the cache."""
+    return hasattr(_backend, "stream_add") and not _degraded
+
+
+def stream_setup(stream: str = JOB_STREAM, group: str = JOB_GROUP) -> bool:
+    if not stream_available():
+        return False
+    try:
+        _backend.stream_setup(stream, group)
+        return True
+    except Exception as exc:
+        logger.warning("Redis Streams setup failed: {}", exc)
+        _degrade()
+        return False
+
+
+def stream_add(
+    job_id: int, stream: str = JOB_STREAM, fields: dict[str, str] | None = None
+) -> bool:
+    if not stream_available():
+        return False
+    try:
+        _backend.stream_add(stream, job_id, fields)
+        return True
+    except Exception as exc:
+        logger.warning("Redis Streams publish failed: {}", exc)
+        _degrade()
+        return False
+
+
+def stream_read(
+    consumer: str, count: int = 10, block_ms: int = 1000,
+    stream: str = JOB_STREAM, group: str = JOB_GROUP,
+) -> list[tuple[str, dict[str, str]]]:
+    if not stream_available():
+        return []
+    try:
+        return _backend.stream_read(stream, group, consumer, count, block_ms)
+    except Exception as exc:
+        logger.warning("Redis Streams read failed: {}", exc)
+        _degrade()
+        return []
+
+
+def stream_ack(message_id: str, stream: str = JOB_STREAM, group: str = JOB_GROUP) -> None:
+    if not stream_available():
+        return
+    try:
+        _backend.stream_ack(stream, group, message_id)
+    except Exception as exc:
+        logger.warning("Redis Streams ack failed: {}", exc)
         _degrade()
 
 

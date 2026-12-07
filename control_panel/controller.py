@@ -63,10 +63,15 @@ class ServerController:
 
     def __init__(
         self, host: str, port: int, *, host_from_cli: bool = False,
-        open_browser: bool = True,
+        open_browser: bool = True, workers: int = 1,
     ) -> None:
         self.host = host
         self.port = port
+        # The local UI owns the server in-process so bind-IP changes can
+        # restart it; multiprocess is available in server-only launches.
+        self.workers = max(1, min(int(workers), 16))
+        if self.workers > 1:
+            logger.warning("TUI/GUI run one in-process server; --workers applies to --server only")
         self.host_from_cli = host_from_cli
         self.server: app.SanicServer | None = None
         self._browser_opened = False

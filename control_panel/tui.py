@@ -193,6 +193,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="bind port (default: 8765 or CONTROL_PANEL_PORT)",
     )
     parser.add_argument(
+        "--workers", type=int, default=1,
+        help="Sanic workers for --server launches only; the TUI uses one in-process server",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Mirror logs to the console (or set ZBCP_VERBOSE=1)",
@@ -212,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging_setup.configure(verbose=args.verbose or None)
     controller = ServerController(
-        args.host, args.port, host_from_cli=args.host_from_cli
+        args.host, args.port, host_from_cli=args.host_from_cli, workers=args.workers
     )
     if args.start_server:
         ok, message = controller.start()

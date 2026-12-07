@@ -1,11 +1,8 @@
-# ZerrKit with PostgreSQL storage and a Valkey shared cache.
+# ZerrKit with PostgreSQL storage and a Valkey shared cache/job stream.
 #
-# The default compose example uses SQLite and no cache. This one shows the
-# optional backends selected with ZKIT_DB_* and ZKIT_CACHE_* environment vars.
-# Change the example passwords before exposing the stack beyond loopback.
-# The control panel has no authentication by default, so the port is published
-# on 127.0.0.1 only; enable login in Settings before changing that.
-
+# Change the example passwords and secrets before exposing the stack.
+# Authentication is enabled by default; create the administrator on first launch.
+# The panel port is published on 127.0.0.1 only. Keep it there unless you add TLS.
 services:
   postgres:
     image: postgres:16-alpine
@@ -13,7 +10,7 @@ services:
     environment:
       POSTGRES_DB: zerrkit
       POSTGRES_USER: zerrkit
-      POSTGRES_PASSWORD: zerrkit
+      POSTGRES_PASSWORD: change-me
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -25,16 +22,17 @@ services:
   valkey:
     image: valkey/valkey:8-alpine
     restart: unless-stopped
+    command: ["valkey-server", "--requirepass", "change-me"]
     volumes:
       - valkey-data:/data
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD", "valkey-cli", "-a", "change-me", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   zerrkit:
-    image: zerrtika/zerrkit:0.0.9
+    image: zerrtika/zerrkit:0.1.0
     container_name: zerrkit
     restart: unless-stopped
     depends_on:
@@ -50,15 +48,17 @@ services:
       ZKIT_DB_PORT: "5432"
       ZKIT_DB_NAME: zerrkit
       ZKIT_DB_USER: zerrkit
-      ZKIT_DB_PASSWORD: zerrkit
+      ZKIT_DB_PASSWORD: change-me
       ZKIT_CACHE_ENABLED: "1"
-      ZKIT_CACHE_URL: valkey://valkey:6379/0
+      ZKIT_CACHE_URL: valkey://:change-me@valkey:6379/0
       ZKIT_CACHE_TTL: "300"
+      # Optional: publish jobs to the stream and run control_panel/worker.py
+      # or the Go worker as a separate container.
+      ZKIT_SCHEDULER_TRANSPORT: stream
+      ZBCP_VERBOSE: "0"
     volumes:
       - ./runtime:/app/runtime
       - ./logs:/app/logs
-      # Docker Toolkit manages the host daemon through its socket. This grants
-      # root-equivalent host access — enable auth before exposing the panel.
       - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:

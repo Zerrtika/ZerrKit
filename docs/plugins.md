@@ -80,6 +80,13 @@ in [updates.md](updates.md).
   It samples Windows via CIM, Linux (Debian, Ubuntu, Fedora, Alpine and others)
   via `/proc`, and macOS via `ps` / `sysctl` / `vm_stat`, so host CPU, memory,
   uptime and the OS/distro label are available on every supported platform.
+- **Credentials Toolkit** (`credentials_toolkit`): cross-platform dashboard
+  plugin that saves a credential name, username, optional password and optional
+  SSH-style key (RSA, Ed25519 or ECDSA). It can generate strong passwords and
+  key pairs with `ssh-keygen`. See its section below.
+- **SSH Toolkit** (`ssh_toolkit`): cross-platform dashboard plugin with a
+  browser terminal backed by Sanic WebSockets, saved connections and sessions
+  that survive tab refresh/re-login. See its section below.
 
 ## Optional plugins
 
@@ -357,8 +364,50 @@ against the current snapshot — request text never reaches a shell. State
 override). The `home_widgets` card shows each enabled engine and its active
 rule count, refreshed every five seconds from `/api/firewall/status`.
 
+## Credentials Toolkit (`credentials_toolkit`, 0.1.0)
+
+A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
+launchers on Windows/Linux/macOS). Its single **Vault** page
+(`/credentials/vault`, group **Credentials Toolkit**) lists saved credentials
+and offers forms to add/edit them and to generate values. Each credential has
+a name, an optional username, an optional password and an optional private key
+with a declared type (`ed25519`, `rsa` or `ecdsa`). Passwords use `secrets` and
+keys use fixed `ssh-keygen` argv (`shell=False`); if `ssh-keygen` is missing the
+page reports it instead of failing. `/api/credentials` accepts fixed actions
+`list`, `get`, `save`, `delete`, `generate_password` and `generate_key` through
+the POST bridge; list responses never contain secrets. State lives in
+`runtime/plugin_data/credentials_toolkit/credentials.json` with owner-only
+permissions where supported, so marketplace updates preserve it. It declares no
+homepage widget.
+
+## SSH Toolkit (`ssh_toolkit`, 0.1.0)
+
+A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
+launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
+**Connections** (`/ssh/connections`) saves host, port, username and an auth
+source (none, a saved credential, a password or a private key), and
+**Terminal** (`/ssh/terminal`) opens a browser terminal.
+
+The core registers a generic WebSocket bridge, `/ws/plugin/<key>/<path>`,
+which resolves the plugin key through the DB registry and calls an async
+`ws_handler(request, ws, path)` in the enabled plugin's trusted `pages.py`.
+SSH Toolkit starts `ssh -tt` with `shell=False` and keeps the process owned by
+the panel, not by the tab; a session id stored in the browser reattaches to the
+same process after a refresh or a new login. POSIX hosts get a real PTY and
+honour terminal resize; Windows uses `ssh -tt` over pipes. The local terminal
+renders common ANSI colour/cursor sequences and forwards Tab, Ctrl+C, Ctrl+D,
+Ctrl+A, Ctrl+V, arrow keys and paste events, so shells and full-screen editors
+work without a third-party JavaScript dependency. If Credentials Toolkit is
+installed, the connection form offers its saved credentials as an auth source
+and the panel resolves password/key values server-side. Connections live in
+`runtime/plugin_data/ssh_toolkit/connections.json`; temporary private keys are
+written under the same data root with owner-only permissions. End a session
+from the terminal's **End session** button or `POST /api/ssh` with `action=kill`.
+
 ## Adding a plugin
 
 Start from the sample at `/plugins/sample.zip`, edit `plugin.json`, keep all
 launcher files inside the archive, and upload it. If it declares `pages` or
-`hooks`, include `pages.py` and every referenced template.
+`hooks`, include `pages.py` and every referenced template. A trusted plugin may
+also expose `async def ws_handler(request, ws, path)` in `pages.py`; the core
+makes it reachable at `/ws/plugin/<key>/<path>` only while the plugin is enabled.

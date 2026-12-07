@@ -15,6 +15,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any, Iterator
 
 try:
@@ -49,14 +50,38 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+def _postgres_reachable() -> bool:
+    """Cheap probe so a default install works without a local Postgres server."""
+    try:
+        import psycopg
+        with psycopg.connect(
+            host=_env("ZKIT_DB_HOST", "127.0.0.1"),
+            port=int(_env("ZKIT_DB_PORT", "5432") or 5432),
+            dbname=_env("ZKIT_DB_NAME", "zerrkit"),
+            user=_env("ZKIT_DB_USER", "zerrkit"),
+            password=_env("ZKIT_DB_PASSWORD"),
+            connect_timeout=2,
+        ):
+            return True
+    except Exception:
+        return False
+
+
 def backend() -> str:
-    """Configured storage backend; SQLite unless ``ZKIT_DB_TYPE`` says otherwise."""
-    raw = _env("ZKIT_DB_TYPE", "sqlite").lower()
-    raw = _BACKEND_ALIASES.get(raw, raw)
-    return raw if raw in _SUPPORTED else "sqlite"
+    """Configured backend: PostgreSQL by default when reachable, else SQLite.
+
+    ``ZKIT_DB_TYPE`` is authoritative when set; an explicit ``sqlite`` keeps the
+    local file even if a Postgres server happens to be reachable.
+    """
+    raw = _env("ZKIT_DB_TYPE", "").lower()
+    if raw:
+        raw = _BACKEND_ALIASES.get(raw, raw)
+        return raw if raw in _SUPPORTED else "sqlite"
+    return "postgres" if _postgres_reachable() else "sqlite"
 
 
 BACKEND = backend()
+BACKEND_FALLBACK = not _env("ZKIT_DB_TYPE", "") and BACKEND == "sqlite"
 
 # Connection settings are read at import time: changing them requires a restart,
 # which is also what the Settings page tells the user.
@@ -77,7 +102,9 @@ def backend_info() -> dict[str, str]:
     if BACKEND == "sqlite":
         return {
             "type": "sqlite", "label": "SQLite",
-            "detail": str(DB_FILE), "configured": "no",
+            "detail": f"{DB_FILE} (PostgreSQL default unavailable; set ZKIT_DB_TYPE explicitly)"
+                      if BACKEND_FALLBACK else str(DB_FILE),
+            "configured": "no",
         }
     if BACKEND == "postgres":
         return {
@@ -597,6 +624,26 @@ def update_job_run(
             "WHERE id = ?",
             (finished_at, result, message[:500], output[:MAX_JOB_OUTPUT], run_id),
         )
+
+
+def finish_job_run(run_id: int, ok: bool, message: str, output: str) -> bool:
+    """Complete a run whose handler executed on another named node."""
+    with connection() as conn:
+        row = conn.execute("SELECT job_id FROM job_runs WHERE id = ?", (run_id,)).fetchone()
+        if row is None:
+            return False
+        job_id = int(row["job_id"])
+    update_job_run(
+        run_id, datetime.now().isoformat(timespec="seconds"),
+        "success" if ok else "failed", message, output,
+    )
+    update_scheduled_job(job_id, {
+        "last_run_at": datetime.now().isoformat(timespec="seconds"),
+        "last_result": "success" if ok else "failed",
+        "last_message": str(message)[:500],
+    })
+    prune_job_runs(job_id, 100)
+    return True
 
 
 def prune_job_runs(job_id: int, keep: int = 100) -> None:

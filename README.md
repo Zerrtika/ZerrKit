@@ -1,6 +1,9 @@
 # ZerrKit - Power User Toolkit
 
 A modular toolkit for power users with a growing number of extensions/plugins.
+Authentication is **on by default** (first-run administrator setup); PostgreSQL
+is the default store when reachable, with SQLite as fallback and an explicit
+`ZKIT_DB_TYPE=sqlite` option.
 Its local core is a Sanic web app (Python 3.10+) for checking host services and
 controlling the extensions that run them. It detects the host OS, only runs
 compatible extensions, and keeps settings in a local SQLite database by default.
@@ -58,6 +61,11 @@ supported through the same Settings page and environment variables.
 | **Docker Toolkit** | Windows, Linux, macOS | Containers, Compose projects with a linted YAML/`.env` editor, volumes with driver/advanced options, networks and Docker paths. Checks the daemon as well as the CLI, with a Start Docker button; adds a homepage status card. |
 | **Reverse Proxy Toolkit** | Windows, Linux, macOS | Deploy Caddy and HAProxy with Docker Compose: port selector, env editor, highlighted/linted config editors with autocomplete, extra files and a Caddy plugin builder. Detects leftover containers and legacy files from updates. Requires Docker Toolkit; adds a homepage status card. Nginx/Traefik are not implemented yet. |
 | **DDNS Toolkit** | Windows, Linux, macOS | Manage DDNS endpoints (Spaceship, Cloudflare, DuckDNS, No-IP) with a full hostname, address and TTL per endpoint; provider credentials live in the Settings env map and each resolver has a Test button. A managed scheduler job syncs endpoints; adds a homepage status card. |
+| **Networking Toolkit** | Windows, Linux, macOS | Active TCP/UDP port inventory with bind addresses, owners and firewall blocks, plus a colour-coded port map. |
+| **Database Toolkit** | Windows, Linux, macOS | MySQL/MariaDB, PostgreSQL and MongoDB containers: schemas/users, a linted SQL editor and scheduled backups. Requires Docker Toolkit. |
+| **Firewall Toolkit** | Linux | iptables, UFW and nftables engine detection, zones/chains, validated rules and restore of disabled rules. |
+| **Credentials Toolkit** | Windows, Linux, macOS | Save named credentials with username, optional password and optional RSA/Ed25519/ECDSA key; generate passwords and keys. No homepage widget. |
+| **SSH Toolkit** | Windows, Linux, macOS | Saved SSH connections and a browser terminal with persistent sessions, shell-style key handling and optional Credentials Toolkit auth sources. No homepage widget. |
 
 Install any of them from `/plugins/marketplace` in one click. Older Windows
 gaming plugins (Win11GamingTweaker, Win11DNSChecker and
@@ -81,7 +89,10 @@ authentication until you enable it in Settings**.
    - macOS/Linux: `chmod +x run.sh run_gui.sh` once, then `./run.sh` or
      `./run_gui.sh` (the GUI needs tkinter).
    - Add `--verbose` / `-v` to mirror logs to the console.
-   - Or skip the front end: `python control_panel/app.py --port 8765`.
+   - Or skip the front end: `python control_panel/app.py --port 8765 --workers 4`
+     (`--workers` applies to server-only launches; TUI/GUI stay in-process).
+   - Optional job worker: `python control_panel/worker.py` with
+     `ZKIT_SCHEDULER_TRANSPORT=worker` and a configured Redis/Valkey cache.
 3. Open <http://127.0.0.1:8765>. A port can be passed as the first argument to
    the launchers (default `8765`).
 4. For marketplace plugins, keep `zerrkit_plugins` as a sibling folder
@@ -97,22 +108,24 @@ authentication until you enable it in Settings**.
 2. `Zerrkit.exe` opens the TUI; `Zerrkit.exe --server --port 8765` runs only the
    HTTP server, `--gui` opens the GUI; `ZerrkitGUI.exe` opens the GUI directly.
    The GUI exe is windowed, so no console window appears.
-3. Open <http://127.0.0.1:8765>. Templates, static assets and the version file
-   are bundled inside the exe, while the DB, logs and plugins live beside it
+3. Open <http://127.0.0.1:8765> and create the administrator on first launch.
+   Templates, static assets and the version file are bundled inside the exe,
+   while the DB, logs and plugins live beside it
    (`ZBCP_DATA_DIR` and `ZBCP_PLUGINS_ROOT` move those roots).
 
 ### Docker
 
-1. Run `docker compose -f docker-compose.example.yml up --build` (or build the
-   provided `Dockerfile` yourself). For the optional backends use
-   `docker compose -f docker-compose.valkey-postgres.example.yml up`; that
-   stack runs PostgreSQL and Valkey and selects them with `ZKIT_DB_*` /
-   `ZKIT_CACHE_*` variables. Change the example passwords before using it.
+1. Four Compose examples are provided: `docker-compose.example.yml` and
+   `docker-compose.sqlite.example.yml` (app + SQLite),
+   `docker-compose.valkey-postgres.example.yml` (app + PostgreSQL + Valkey), and
+   `docker-compose.full.example.yml` (app + PostgreSQL + Valkey + ZerrKit
+   Logger). Change the example passwords and tokens before using them.
 2. The app binds `0.0.0.0` inside the container so Docker can publish the port;
    Compose maps it to the **host's loopback only** and mounts `runtime/` and
    `logs/` for persistence.
-3. Authentication is off by default — enable it in Settings before exposing the
-   published port publicly, and keep the Compose loopback binding.
+3. Authentication is on by default — create the administrator on first launch.
+   Keep the Compose loopback binding; login can be disabled in Settings only on
+   a trusted network.
    Plugin processes started from the UI run inside the container and cannot
    control the host OS.
 
@@ -122,21 +135,17 @@ Full guides are in [`docs/README.md`](docs/README.md).
 
 Planned directions for the toolkit (not yet available):
 
-- **Authentication** — optional login/token so the panel can be exposed beyond
-  loopback; keep the local-only default.
 - **AI assistant** — in-panel help for setup, diagnosis and plugin configuration.
-- **Automation toolkit** — schedule recurring host tasks, triggers and workflows.
 - **File toolkit** — browse, organize and convert files (e.g. format conversion)
   from the panel.
 - **Developer toolkit** — utilities for developers: logs, generators, env/secret
   helpers and repo shortcuts.
-- **Database toolkit** — manage MySQL/MariaDB, PostgreSQL, MongoDB and other
-  local databases: connections, queries, imports/exports and backups.
 - **Backup toolkit** — scheduled and manual backups of host files, databases and
   plugin state, with restore and retention rules.
 - **Multi-host management** — register several hosts and control them from one
-  panel.
-- **Firewall management** — inspect and change firewall rules/profiles.
+  panel. The staged plan is in the workspace `multinode.md`; single-node
+  groundwork (`--workers`, Redis Streams and `control_panel/worker.py`) is already
+  available.
 - **Core Linux system management** — services, packages, logs and system
   settings on Linux hosts.
 

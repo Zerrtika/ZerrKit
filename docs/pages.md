@@ -74,6 +74,17 @@ uses four grouped HTML pages (`/firewall/engines`, `/firewall/iptables`,
 `/firewall/ufw`, `/firewall/nftables`) and two JSON pages (`/api/firewall`,
 `/api/firewall/status`); it declares only the `linux` platform.
 
+Credentials Toolkit has one HTML page (`/credentials/vault`, group
+**Credentials Toolkit**) and one JSON bridge (`/api/credentials`). Its actions
+are fixed names (`list`, `get`, `save`, `delete`, `generate_password`,
+`generate_key`); password generation uses `secrets`, and key generation calls
+`ssh-keygen` with fixed argv. SSH Toolkit has two grouped HTML pages
+(`/ssh/connections` and `/ssh/terminal`) and two JSON pages (`/api/ssh` and
+`/api/ssh/credentials`). It also implements `ws_handler` for the core's
+WebSocket bridge (below); the terminal page keeps a session id in local
+storage so a browser refresh or a fresh login reattaches to the same remote
+process.
+
 Win11GamingToolkit keeps its three tool sets in isolated modules loaded by
 `pages.py`, but declares them in one manifest: seven HTML pages and four JSON
 handlers. Its performance HTML handler builds the controls and eight graph cards
@@ -115,6 +126,12 @@ called with the request's parsed query dict (`dict[str, list[str]]`).
   `ddns_sync`; see [architecture.md](architecture.md#scheduler).
 - Exceptions are logged; HTML failures return 404 and JSON failures are handled
   by the core error path.
+- WebSocket handler: a trusted plugin may define
+  `async def ws_handler(request, ws, path)`. The core exposes it at
+  `/ws/plugin/<key>/<path>` while the plugin is enabled, checks the login
+  session when authentication is on, and closes the socket otherwise. SSH
+  Toolkit uses this for its terminal. `path` is the suffix after the plugin key;
+  request data never selects a module or a command.
 
 ### POST bridge
 

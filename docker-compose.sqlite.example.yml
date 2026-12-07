@@ -1,0 +1,24 @@
+# ZerrKit with SQLite storage and in-memory cache (no external services).
+#
+# Copy to docker-compose.yml. Authentication is enabled by default: on the
+# first launch open http://127.0.0.1:8765 and create the administrator account.
+# The port stays on the host loopback; keep it there unless you add TLS.
+services:
+  zerrkit:
+    image: zerrtika/zerrkit:0.1.0
+    container_name: zerrkit
+    restart: unless-stopped
+    depends_on: []
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      # Explicitly choose the local file even if a Postgres server is reachable.
+      ZKIT_DB_TYPE: sqlite
+      ZBCP_VERBOSE: "0"
+      # CONTROL_PANEL_PORT: "8765"
+    volumes:
+      - ./runtime:/app/runtime
+      - ./logs:/app/logs
+      # Docker Toolkit manages the host daemon through its socket. This grants
+      # root-equivalent host access — omit the mount if you do not need it.
+      - /var/run/docker.sock:/var/run/docker.sock

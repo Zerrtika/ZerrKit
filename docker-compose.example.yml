@@ -1,10 +1,11 @@
-# Example Docker Compose setup. Copy to docker-compose.yml and adjust as needed.
-# WARNING: the control panel has NO authentication. The host-side port is
-# published on 127.0.0.1 only; do not change it to 0.0.0.0 on an untrusted network.
+# Example Docker Compose setup with SQLite (also see docker-compose.sqlite.example.yml,
+# docker-compose.valkey-postgres.example.yml and docker-compose.full.example.yml).
+# Authentication is enabled by default: create the administrator on first launch.
+# The host-side port is published on 127.0.0.1 only; keep it there unless you add TLS.
 services:
   zerrkit:
     build: .
-    image: zerrkit:local
+    image: zerrtika/zerrkit:0.1.0
     container_name: zerrkit
     restart: unless-stopped
     # The image entry point runs the web server as a CLI process, bound to
@@ -13,6 +14,7 @@ services:
     ports:
       - "127.0.0.1:8765:8765"
     environment:
+      ZKIT_DB_TYPE: sqlite
       ZBCP_VERBOSE: "0"
       # CONTROL_PANEL_PORT: "8765"
     volumes:

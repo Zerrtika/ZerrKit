@@ -1,9 +1,11 @@
-"""Optional username/password authentication with signed session cookies.
+"""Username/password authentication with signed session cookies.
 
-Authentication is **off by default**: a fresh install keeps the documented
-loopback, no-login behaviour. It is enabled from Settings, which stores a
-PBKDF2 password hash and a random signing secret in the main DB (or another
-configured backend). No password is ever stored in plain text or logged.
+Authentication is **on by default**. A fresh install has no credentials yet, so
+it shows a one-time `/auth/setup` form; until that form is submitted no page is
+reachable except setup and `/health`. Settings can disable login explicitly,
+which keeps the saved credentials for a quick re-enable. Passwords are stored
+as PBKDF2 hashes with a random signing secret; no password is ever stored in
+plain text or logged.
 """
 
 from __future__ import annotations
@@ -63,11 +65,25 @@ def _truthy(value: str | None) -> bool:
 
 
 def enabled() -> bool:
-    """Whether login enforcement is active (default: no)."""
+    """Whether login enforcement is active (default: yes)."""
     try:
-        return _truthy(db.get_setting(ENABLED_KEY, "0"))
+        return _truthy(db.get_setting(ENABLED_KEY, "1"))
+    except Exception:
+        # Fail closed: a database error must not open the panel.
+        return True
+
+
+def configured() -> bool:
+    """Whether an administrator has saved a password hash."""
+    try:
+        return bool(str(db.get_setting(PASSWORD_KEY, "") or "").strip())
     except Exception:
         return False
+
+
+def needs_setup() -> bool:
+    """Authentication is on but no credentials exist yet."""
+    return enabled() and not configured()
 
 
 def username() -> str:
@@ -81,6 +97,7 @@ def status() -> dict[str, Any]:
     return {
         "enabled": enabled(), "username": username(),
         "session_seconds": session_seconds(),
+        "configured": configured(), "needs_setup": needs_setup(),
     }
 
 
@@ -226,7 +243,7 @@ def clear_attempts(ip: str) -> None:
 
 def log_disabled_warning() -> None:
     """One-shot notice when the panel is exposed without authentication."""
-    if enabled():
+    if enabled() or needs_setup():
         return
     try:
         from . import settings

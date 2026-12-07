@@ -39,7 +39,8 @@
         <div class="card-body gap-3">
           <h3 class="card-title text-base">Authentication</h3>
           <p class="text-sm text-base-content/60">
-            Disabled by default. When enabled, every page and API requires a sign-in.
+            Enabled by default. On a fresh install you are asked to create an administrator
+            account on first launch. When enabled, every page and API requires a sign-in.
           </p>
           <p class="text-xs">Status: <strong>{{AUTH_STATUS}}</strong></p>
           <form method="post" action="/settings/auth" class="flex flex-col gap-2">
@@ -183,8 +184,10 @@
         <div class="card-body gap-3">
           <h3 class="card-title text-base">Storage backend</h3>
           <p class="text-sm text-base-content/60">
-            SQLite is the default. PostgreSQL or MySQL/MariaDB are selected at startup
-            with environment variables (requires a restart to change).
+            PostgreSQL is the default when a server is reachable; set
+            <code>ZKIT_DB_TYPE=sqlite</code> to use the local SQLite file.
+            MySQL/MariaDB is also available with environment variables (a restart
+            is required to change backends).
           </p>
           <p class="text-xs">Active: <strong>{{DB_INFO}}</strong></p>
           <p class="text-xs">Connection: <strong>{{DB_STATUS}}</strong></p>
@@ -197,6 +200,36 @@
             Switching backends does not migrate existing data. Export your settings and
             plugin configuration before changing <code>ZKIT_DB_TYPE</code>.
           </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
+          <h3 class="card-title text-base">Nodes</h3>
+          <p class="text-sm text-base-content/60">
+            Give each host a display name of your choice. Toolkit actions can target
+            a named node; the address and shared secret are stored here, never in a
+            URL from the browser. Peer nodes accept calls with this shared secret.
+          </p>
+          {{NODES_HTML}}
+          <form id="node-form" class="grid gap-2 md:grid-cols-2">
+            <label class="form-control"><span class="label-text">Display name</span>
+              <input class="input input-sm w-full" id="node-name" required maxlength="64"
+                     placeholder="e.g. Home server"></label>
+            <label class="form-control"><span class="label-text">Key (stable, lowercase)</span>
+              <input class="input input-sm w-full" id="node-key" required maxlength="32"
+                     placeholder="home_server"></label>
+            <label class="form-control md:col-span-2"><span class="label-text">Panel URL</span>
+              <input class="input input-sm w-full" id="node-url" required
+                     placeholder="https://home.example.com:8765"></label>
+            <label class="form-control md:col-span-2"><span class="label-text">Shared secret</span>
+              <input class="input input-sm w-full" id="node-token" required minlength="16"
+                     maxlength="256" placeholder="at least 16 characters"></label>
+            <label class="label cursor-pointer justify-start gap-2"><input type="checkbox"
+              class="checkbox" id="node-enabled" checked><span class="label-text">Enabled</span></label>
+            <button type="submit" class="btn btn-sm btn-primary w-fit">Save node</button>
+          </form>
+          <p id="node-message" class="text-xs text-base-content/60"></p>
         </div>
       </section>
 
@@ -219,6 +252,40 @@
     </div>
 
     <script>
+      (function () {
+        const message = document.getElementById('node-message');
+        async function post(fields) {
+          const response = await fetch('/api/nodes', {
+            method: 'POST', body: new URLSearchParams(fields)
+          });
+          return response.json();
+        }
+        document.getElementById('node-form').addEventListener('submit', async function (event) {
+          event.preventDefault();
+          const result = await post({
+            action: 'save', name: document.getElementById('node-name').value,
+            key: document.getElementById('node-key').value,
+            url: document.getElementById('node-url').value,
+            token: document.getElementById('node-token').value,
+            enabled: document.getElementById('node-enabled').checked ? '1' : '0'
+          });
+          if (message) message.textContent = result.message || '';
+          if (result.ok) location.reload();
+        });
+        document.querySelectorAll('[data-node-ping]').forEach(function (button) {
+          button.addEventListener('click', async function () {
+            const result = await post({ action: 'ping', key: button.dataset.nodePing });
+            if (message) message.textContent = result.message || (result.ok ? 'Node reachable.' : 'Node unreachable.');
+          });
+        });
+        document.querySelectorAll('[data-node-delete]').forEach(function (button) {
+          button.addEventListener('click', async function () {
+            if (!confirm('Remove this node?')) return;
+            const result = await post({ action: 'delete', key: button.dataset.nodeDelete });
+            if (result.ok) location.reload();
+          });
+        });
+      })();
       document.querySelectorAll('button[data-bind-ip]').forEach(function (button) {
         button.addEventListener('click', function () {
           const input = document.getElementById('bind-host');

@@ -25,7 +25,8 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/plugins/install` | Zip upload form and format guide |
 | GET | `/plugins/sample.zip` | Downloadable example plugin archive |
 | GET | `/plugins/<key>/configure` | Plugin settings form |
-| GET | `/auth/login?next=/path` | Sign-in form (only when authentication is enabled) |
+| GET | `/auth/setup?next=/path` | First-run administrator setup (only while no password exists) |
+| GET | `/auth/login?next=/path` | Sign-in form (authentication is enabled by default) |
 | GET | `/settings` | Bind address, authentication, CORS, central logger, cache, storage and sidebar settings |
 | GET | `/maintenance?refresh=1` | App version/update card only (linked as "Update" in the Maintenance menu) |
 | GET | `/applog` | App log viewer (last 200 lines + Load more) plus log housekeeping (current/old logs, clear old logs) |
@@ -42,6 +43,9 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/database/backups` | Backup points, manual runs, restore and schedule (Database Toolkit plugin) |
 | GET | `/firewall/engines` | Engine availability, management switches and install actions (Firewall Toolkit plugin, Linux only) |
 | GET | `/firewall/iptables\|ufw\|nftables` | Zones/chains, rules, add form and disabled-rule list per engine (Firewall Toolkit plugin, Linux only) |
+| GET | `/credentials/vault` | Credential list, add/edit forms and password/key generators (Credentials Toolkit plugin, when enabled) |
+| GET | `/ssh/connections` | Saved SSH connections and the add/edit form (SSH Toolkit plugin, when enabled) |
+| GET | `/ssh/terminal?connection=<name>` | Browser terminal; reuses the session id in local storage (SSH Toolkit plugin, when enabled) |
 | GET | `/ai?provider=&sort=&dir=&refresh=1` | AI Manager: saved keys and sortable model catalogue |
 | GET | `/resources` | System/app/per-plugin usage (System Monitor plugin) |
 | GET | `/processes?sort=cpu&dir=desc` | Sortable process list (System Monitor plugin) |
@@ -90,6 +94,7 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | GET | `/api/network/ports` | Port inventory: `ok`, `os`, `generated`, `ports` (`proto`, `address`, `port`, `state`, `pid`, `process`, `container`, `blocked`, `kind`), `total`, `counts`; `?action=refresh` bypasses the cache (Networking Toolkit plugin) |
 | GET | `/api/database/status` | Database widget snapshot: `daemon`, `engines` (state, schema count, size), `total_schemas`, `total_size`, `backup_count`, `backup_size` (Database Toolkit plugin) |
 | GET | `/api/firewall/status` | Firewall widget snapshot: `distro`, `engines` (`enabled`, `available`, `version`, `rule_count`, `zone_count`, `disabled`), `total_rules` (Firewall Toolkit plugin, Linux only) |
+| GET | `/api/ssh/credentials` | Credential names/usernames offered as SSH auth sources: `available`, `credentials` (SSH Toolkit plugin) |
 | GET | `/api/gaming-performance/processes?refresh=1` | Running processes as `{pid, name}`; JSON `ok`, `processes` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/sample` | Latest sample, history, settings and `presentmon` flag; JSON `ok`, `monitoring` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/settings?action=toggle\|process\|interval\|install_presentmon\|presence\|leave&...` | Save on/off, PID/name or interval, start PresentMon's fixed winget install, or keep/stop page-scoped monitoring via a heartbeat; JSON `ok`, `message` (Win11GamingToolkit plugin) |
@@ -126,6 +131,7 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/maintenance/update/git` | Fixed `git pull --ff-only` for git checkouts; redirect to `/maintenance` |
 | POST | `/ai/keys` | Save AI provider `api_key` (blank keeps the current one) and `base_url`; redirect to `/ai` |
 | POST | `/ai/keys/clear` | Remove the saved key but keep the base URL; redirect to `/ai` |
+| POST | `/auth/setup` | `username`, `password`, optional local `next`; creates the first administrator, then redirects to sign-in |
 | POST | `/auth/login` | `username`, `password`, optional local `next`; sets the signed session cookie on success |
 | POST | `/auth/logout` | Delete the session cookie; redirect to `/auth/login` |
 | POST | `/settings/auth` | Save `enabled`, `username`, optional new `password` and session duration (`session` seconds); redirect to `/settings` |
@@ -136,6 +142,11 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/settings/central-logger/test` | Send one test entry to the submitted host/port/token without saving; redirect to `/settings` with the result |
 | POST | `/settings/bind-host` | Save bind IP, restart server, redirect to new address |
 | POST | `/settings/sidebar` | Save `open=1\|0`; JSON response when `Accept: application/json` |
+| GET | `/api/nodes` | Named nodes with display names and URLs (secrets omitted) |
+| POST | `/api/nodes` | `action=save\|delete\|ping` with node `key`, `name`, `url`, `token`, `enabled` |
+| POST | `/api/node/ping` | Peer-node health check authenticated by node key/token headers |
+| POST | `/api/node/proxy/deploy` | Peer-node fixed proxy deploy action (same headers); `action`, `proxy` |
+| POST | `/api/nodes/result` | Go worker result (`run_id`, `ok`, `message`, `output`) with node headers |
 | POST | `/scheduler` | Create job: `name`, `job_type`, `interval`, `config` (JSON), `enabled`; redirect to `/scheduler` |
 | POST | `/scheduler/<id>/edit` | Save a job with the same fields |
 | POST | `/scheduler/<id>/delete` | Delete a job and its run log |
@@ -145,6 +156,9 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/api/network/ports` | `action=refresh` returns a freshly collected port inventory (Networking Toolkit plugin) |
 | POST | `/api/database` | Database actions: `run_lint`, `execute_sql`, `save_engine`, `engine_action` (`deploy`/`start`/`stop`/`restart`/`remove`/`logs`), `create_schema`, `update_schema`, `delete_schema`, `save_query`, `delete_query`, `run_backup`, `run_scheduled`, `restore_backup`, `delete_backup`, `save_backup_settings`; JSON `ok`, `message`, optional `issues`/`output`/`lines` (Database Toolkit plugin) |
 | POST | `/api/firewall` | `action=toggle_engine\|install_engine\|add_rule\|change_rule\|restore_rule\|remove_disabled` with `engine` and validated rule fields; `change_rule` uses `op=disable\|remove`; JSON `ok`, `message` (Firewall Toolkit plugin, Linux only) |
+| POST | `/api/credentials` | `action=list\|get\|save\|delete\|generate_password\|generate_key`; list responses omit secrets, `get` returns the full credential (Credentials Toolkit plugin) |
+| POST | `/api/ssh` | `action=list\|get\|save\|delete\|kill`; `kill` ends the panel-owned SSH process for a `sid` (SSH Toolkit plugin) |
+| WS | `/ws/plugin/<key>/<path>` | Generic trusted-plugin WebSocket bridge; login required when auth is on, 404-like close for disabled/unknown keys. SSH Toolkit uses `/ws/plugin/ssh_toolkit/terminal?sid=&connection=` |
 
 ### Shared live poll
 

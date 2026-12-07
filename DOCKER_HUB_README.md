@@ -53,7 +53,7 @@ is accepted and ignored for compatibility with the standalone executable.
 ```yaml
 services:
   zerrkit:
-    image: zerrtika/zerrkit:0.0.9
+    image: zerrtika/zerrkit:0.1.0
     container_name: zerrkit
     restart: unless-stopped
     ports:
@@ -71,9 +71,9 @@ A complete example is in
 
 | Tag | Meaning |
 | --- | --- |
-| `latest` | Most recent published release (0.0.9) |
-| `0.0.9` | Exact release, matching `version.json` in the GitHub repository |
-| `0.0.8` | Previous release |
+| `latest` | Most recent published release (0.1.0) |
+| `0.1.0` | Exact release, matching `version.json` in the GitHub repository |
+| `0.0.9` | Previous release |
 | `0.0.7` | Older release |
 | `0.0.6` | Older release |
 

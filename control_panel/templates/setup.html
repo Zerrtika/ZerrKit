@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="controlpanel">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up administrator - ZerrKit</title>
+  <link rel="stylesheet" href="/static/daisyui.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/tailwind-browser.js"></script>
+</head>
+<body class="bg-base-200">
+  <main class="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
+    <section class="card card-border bg-base-100 shadow-2xl w-full max-w-sm sm:max-w-md">
+      <div class="card-body gap-5 p-8 sm:p-10">
+        <div class="text-center">
+          <span class="badge badge-soft badge-primary mb-3">ZerrKit</span>
+          <h1 class="card-title justify-center text-2xl">First-run setup</h1>
+          <p class="mt-1 text-sm text-base-content/60">
+            Authentication is enabled by default. Choose an administrator username and
+            password to finish setting up this panel.
+          </p>
+        </div>
+        {{NOTICE}}
+        <form method="post" action="/auth/setup" class="flex flex-col gap-4">
+          <input type="hidden" name="next" value="{{NEXT}}">
+          <label class="form-control w-full">
+            <span class="label-text">Username</span>
+            <input class="input w-full" type="text" name="username" value="admin"
+                   minlength="3" maxlength="32" autocomplete="username" required>
+          </label>
+          <label class="form-control w-full">
+            <span class="label-text">Password</span>
+            <input class="input w-full" type="password" name="password"
+                   minlength="8" maxlength="256" autocomplete="new-password" required>
+          </label>
+          <button class="btn btn-primary btn-block mt-2" type="submit">Create administrator</button>
+        </form>
+        <p class="text-center text-xs text-base-content/60">
+          The password is stored as a PBKDF2 hash and never in plain text. You can
+          disable authentication later from Settings.
+        </p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -43,6 +43,7 @@ try:
     import host
     import logging_setup
     import marketplace
+    import nodes
     import paths
     import scheduler
     import settings
@@ -64,7 +65,7 @@ try:
 except ImportError:  # when imported as a package (python -m control_panel.app)
     from . import (
         ai, auth, cache, central_logger, db, host, logging_setup, marketplace,
-        paths, scheduler, settings, version,
+        nodes, paths, scheduler, settings, version,
     )
     from loguru import logger
     from .marketplace import MarketplaceError
@@ -1491,8 +1492,18 @@ async def _auth_guard(request):
     if not await _work(auth.enabled):
         return None
     path = request.path
-    if path in {"/health", "/auth/login", "/auth/logout"} or path.startswith("/static/"):
+    if path in {"/health", "/auth/login", "/auth/logout", "/auth/setup"} or path.startswith("/static/"):
         return None
+    # Node-to-node calls use a fixed shared secret, never a browser session.
+    if path.startswith("/api/node/") or path == "/api/nodes/result":
+        node = await _work(
+            nodes.authenticate_request,
+            request.headers.get("x-zkit-node-key", ""),
+            request.headers.get("x-zkit-node-token", ""),
+        )
+        if node:
+            request.ctx.node = node
+            return None
     token = request.cookies.get(auth.SESSION_COOKIE, "")
     user = await _work(auth.read_session, token)
     if user:
@@ -1894,10 +1905,27 @@ def _test_central_logger(form: dict[str, list[str]]) -> HTTPResponse:
 
 # --- GET routes ---------------------------------------------------------------
 
+@app.get("/auth/setup")
+async def setup_page(request):
+    """First-run credential creation; only reachable while no password exists."""
+    if not await _work(auth.needs_setup):
+        return _redirect("/auth/login" if await _work(auth.enabled) else "/")
+    query = _query(request)
+    template = _cached_text(str((TEMPLATES / "setup.html").resolve()))
+    return _html_page(
+        _with_nonce(
+            template.replace("{{NOTICE}}", _notice(query))
+            .replace("{{NEXT}}", html.escape(_safe_next(_field(query, "next", "/")), quote=True))
+        )
+    )
+
+
 @app.get("/auth/login")
 async def login_page(request):
     if not await _work(auth.enabled):
         return _redirect("/")
+    if await _work(auth.needs_setup):
+        return _redirect("/auth/setup")
     query = _query(request)
     next_url = _safe_next(_field(query, "next", "/"))
     token = request.cookies.get(auth.SESSION_COOKIE, "")
@@ -2079,6 +2107,8 @@ async def settings_page(request):
             if auth_state["enabled"] else ""
         )
         auth_warning = (
+            "First-run setup: create an administrator account before using the panel."
+            if auth_state["needs_setup"] else
             "Authentication is enabled — this panel is protected by a login."
             if auth_state["enabled"] else
             "No authentication: binding to a non-loopback address or domain exposes "
@@ -2087,6 +2117,25 @@ async def settings_page(request):
         cache_backend = html.escape(str(cache_state["backend"]))
         if not cache_state["reachable"]:
             cache_backend += " (in-memory fallback)"
+        node_rows = []
+        for node in nodes.public_nodes():
+            node_rows.append(
+                '<tr class="border-b border-base-300">'
+                f'<td>{html.escape(node["name"])}</td>'
+                f'<td class="font-mono">{html.escape(node["key"])}</td>'
+                f'<td class="font-mono text-xs">{html.escape(node["url"])}</td>'
+                f'<td>{"Yes" if node["enabled"] else "No"}</td>'
+                '<td><button type="button" class="btn btn-xs" '
+                f'data-node-ping="{html.escape(node["key"], quote=True)}">Ping</button> '
+                '<button type="button" class="btn btn-xs btn-error" '
+                f'data-node-delete="{html.escape(node["key"], quote=True)}">Remove</button></td></tr>'
+            )
+        nodes_html = (
+            '<div class="overflow-x-auto"><table class="table table-sm w-full">'
+            '<thead><tr><th>Display name</th><th>Key</th><th>Address</th><th>Enabled</th><th></th></tr></thead>'
+            '<tbody>' + "".join(node_rows) + '</tbody></table></div>'
+            if node_rows else '<p class="text-sm opacity-70">No nodes registered yet.</p>'
+        )
         return _render_page(
             TEMPLATES / "settings.html",
             {
@@ -2124,6 +2173,7 @@ async def settings_page(request):
                 "{{DB_STATUS}}": html.escape(
                     "Connected." if db_ok else f"Unavailable: {db_detail}"
                 ),
+                "{{NODES_HTML}}": nodes_html,
             },
             active="settings", query=query,
         )
@@ -2371,6 +2421,24 @@ async def update_via_git(request):
     ok, message = await _work(version.update_via_git)
     logger.info("Update via git: ok={} | {}", ok, message)
     return _flash(ok, message[:300], "/maintenance")
+
+
+@app.post("/auth/setup")
+async def setup_submit(request):
+    if not await _work(auth.needs_setup):
+        return _redirect("/auth/login")
+    form = _form(request)
+    try:
+        await _work(
+            auth.set_credentials, _field(form, "username"), _field(form, "password")
+        )
+    except ValueError as exc:
+        return _flash(
+            False, str(exc),
+            "/auth/setup?next=" + quote(_safe_next(_field(form, "next", "/")), safe=""),
+        )
+    logger.warning("Initial administrator credentials created for {}", auth.username())
+    return _flash(True, "Administrator account created; sign in to continue.", "/auth/login")
 
 
 @app.post("/auth/login")
@@ -2714,6 +2782,118 @@ async def plugin_page_post(request, catchall):
     return await _work(_plugin_post_response, page, _query(request), _form(request))
 
 
+@app.websocket("/ws/plugin/<key>/<path:path>")
+async def plugin_websocket(request, ws, key, path):
+    """Trusted plugin bridge for WebSockets (used by SSH Toolkit's terminal).
+
+    The plugin key is resolved through the DB registry: only enabled plugins
+    may attach a handler, and request data never selects a module or command.
+    """
+    try:
+        if auth.enabled() and auth.read_session(request.cookies.get(auth.SESSION_COOKIE, "")) is None:
+            await ws.close()
+            return
+        row = await _work(plugins.get_plugin, key)
+        if row is None or not row.get("enabled"):
+            await ws.close()
+            return
+        module = await _work(plugins.load_page_module, key)
+        handler = getattr(module, "ws_handler", None)
+        if not asyncio.iscoroutinefunction(handler):
+            await ws.close()
+            return
+        await handler(request, ws, path)
+    except Exception:
+        logger.exception("Plugin WebSocket {} failed", key)
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+
+def _plugin_json_call(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Call an enabled plugin's JSON page handler from trusted core/node code."""
+    page = next((p for p in plugins.plugin_pages()
+                 if p["path"] == path and p.get("kind") == "json"), None)
+    if page is None:
+        return {"ok": False, "message": f"Plugin endpoint {path} is not enabled."}
+    module = plugins.load_page_module(str(page["key"]))
+    handler = getattr(module, str(page["handler"]), None)
+    if not callable(handler):
+        return {"ok": False, "message": "Plugin handler is unavailable."}
+    values = {key: [str(value)] for key, value in payload.items()}
+    result = handler(values)
+    return result if isinstance(result, dict) else {"ok": False, "message": "Invalid handler result."}
+
+
+@app.get("/api/nodes")
+async def api_nodes(request):
+    """Registered nodes with display names; secrets are never returned."""
+    return _json(await _work(nodes.public_nodes))
+
+
+@app.post("/api/nodes")
+async def api_nodes_save(request):
+    form = dict(_form(request))
+    action = _field(form, "action")
+    if action == "save":
+        try:
+            node = await _work(nodes.upsert, {
+                "key": _field(form, "key"), "name": _field(form, "name"),
+                "url": _field(form, "url"), "token": _field(form, "token"),
+                "enabled": _field(form, "enabled", "1") != "0",
+            })
+        except ValueError as exc:
+            return _json({"ok": False, "message": str(exc)})
+        return _json({"ok": True, "message": f"Saved node {node['name']}.", "node": node})
+    if action == "delete":
+        removed = await _work(nodes.delete, _field(form, "key"))
+        return _json({"ok": removed,
+                      "message": "Node removed." if removed else "Node not found."})
+    if action == "ping":
+        result = await _work(nodes.ping, _field(form, "key"))
+        return _json(result)
+    return _json({"ok": False, "message": "Unknown action."})
+
+
+@app.post("/api/node/ping")
+async def api_node_ping(request):
+    """Node-to-node health check, authenticated by the shared registry."""
+    return _json({"ok": True, "node": {k: v for k, v in request.ctx.node.items() if k != "token"}})
+
+
+@app.post("/api/node/proxy/deploy")
+async def api_node_proxy_deploy(request):
+    """Fixed proxy deploy action for a peer node; payload stays inside core code."""
+    try:
+        payload = json.loads((await request.body()).decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return _json({"ok": False, "message": "Invalid JSON."})
+    if not isinstance(payload, dict):
+        return _json({"ok": False, "message": "Expected an object."})
+    result = await _work(_plugin_json_call, "/api/proxy/deploy", payload)
+    return _json(result)
+
+
+@app.post("/api/nodes/result")
+async def api_node_result(request):
+    """Go worker reports a finished job run into the shared run log."""
+    try:
+        payload = json.loads((await request.body()).decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return _json({"ok": False, "message": "Invalid JSON."})
+    if not isinstance(payload, dict):
+        return _json({"ok": False, "message": "Expected an object."})
+    try:
+        run_id = int(payload.get("run_id"))
+    except (TypeError, ValueError):
+        return _json({"ok": False, "message": "Missing run_id."})
+    ok = await _work(db.finish_job_run, run_id, bool(payload.get("ok")),
+                     str(payload.get("message") or "")[:500],
+                     str(payload.get("output") or "")[:20000])
+    return _json({"ok": ok, "message": "Result recorded." if ok else "Run not found."})
+
+
 @app.exception(NotFound)
 async def not_found(request, exception):
     """Unmatched browser routes get the themed page; APIs stay plain text."""
@@ -2732,9 +2912,13 @@ class SanicServer:
 
     _startup_done = False
 
-    def __init__(self, host: str, port: int) -> None:
+    def __init__(self, host: str, port: int, workers: int = 1) -> None:
         self.host = host
         self.port = port
+        # Kept on the instance for diagnostics. create_server() itself is
+        # single-process; --workers > 1 uses Sanic's multiprocess runner in
+        # main() (server-only launches), which keeps the TUI/GUI in-process.
+        self.workers = workers
         self.loop: asyncio.AbstractEventLoop | None = None
         self.thread: threading.Thread | None = None
         self.server = None
@@ -2794,8 +2978,10 @@ class SanicServer:
             app.ctx.bound_port = self.port
             self.server = server
             # Jobs run only while the web server is up (TUI, GUI and server-only
-            # launches all use this class); one shared thread per process.
-            scheduler.start()
+            # launches all use this class). In dedicated-worker mode the panel
+            # enqueues jobs but does not consume them.
+            if scheduler.should_run_in_panel():
+                scheduler.start()
         except Exception as exc:
             self._error = exc
             self._ready.set()
@@ -2809,7 +2995,8 @@ class SanicServer:
         except Exception:
             logger.exception("Sanic server stopped unexpectedly")
         finally:
-            scheduler.stop()
+            if scheduler.should_run_in_panel():
+                scheduler.stop()
             self.server = None
             try:
                 await server.after_stop()
@@ -2901,6 +3088,49 @@ class SanicServer:
         self.server = None
 
 
+# Module-level so Sanic's spawned workers can resolve them by reference.
+async def _multiprocess_jobs_start(current_app, loop) -> None:
+    if scheduler.should_run_in_panel():
+        await asyncio.to_thread(scheduler.start)
+
+
+async def _multiprocess_jobs_stop(current_app, loop) -> None:
+    await asyncio.to_thread(scheduler.stop)
+
+
+_MULTIPROCESS_LISTENERS = False
+
+
+def _register_multiprocess_listeners() -> None:
+    global _MULTIPROCESS_LISTENERS
+    if _MULTIPROCESS_LISTENERS:
+        return
+    app.listener("main_process_start")(_multiprocess_jobs_start)
+    app.listener("main_process_stop")(_multiprocess_jobs_stop)
+    _MULTIPROCESS_LISTENERS = True
+
+
+def _run_multiprocess(host: str, port: int, workers: int) -> int:
+    """Server-only launch with Sanic's worker manager (research.md stage 1).
+
+    The TUI/GUI keep using the in-process :class:`SanicServer` so bind-IP
+    restarts stay local. Only job dispatch is gated to the primary process;
+    with the Redis Streams transport the consumer group gives each job to one
+    worker exactly once.
+    """
+    db.init_db()
+    cache.configure()
+    auth.log_disabled_warning()
+    plugins.ensure_seeded()
+    app.ctx.bound_host = host
+    app.ctx.bound_port = port
+
+    _register_multiprocess_listeners()
+    logger.info("Starting {} Sanic workers on {}:{}", workers, host, port)
+    app.run(host=host, port=port, workers=workers, access_log=False, motd=False)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ZerrKit - Power User Toolkit (local web server)")
     parser.add_argument(
@@ -2914,15 +3144,30 @@ def main(argv: list[str] | None = None) -> int:
         help="Bind port (default: 8765 or CONTROL_PANEL_PORT)",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=int(os.environ.get("ZKIT_WORKERS", "1")),
+        help="Sanic worker processes, 1-16 (default: 1 or ZKIT_WORKERS); server-only",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Mirror logs to the console (or set ZBCP_VERBOSE=1)",
     )
     args = parser.parse_args(argv)
+    if not 1 <= args.workers <= 16:
+        parser.error("--workers must be between 1 and 16")
     args.host = args.host or settings.bind_host()
     logging_setup.configure(verbose=args.verbose or None)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, _interrupt)
+
+    if args.workers > 1:
+        try:
+            return _run_multiprocess(args.host, args.port, args.workers)
+        except KeyboardInterrupt:
+            logger.info("Server stopped")
+            return 0
 
     bind = args.host
     next_host: str | None = None

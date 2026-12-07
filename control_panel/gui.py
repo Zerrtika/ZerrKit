@@ -41,11 +41,12 @@ class ControlPanelGUI:
 
     def __init__(
         self, root: tk.Tk, host: str, port: int, *, host_from_cli: bool = False,
-        start_server: bool = False,
+        start_server: bool = False, workers: int = 1,
     ) -> None:
         self.root = root
         self.controller = controller.ServerController(
-            host, port, host_from_cli=host_from_cli, open_browser=False
+            host, port, host_from_cli=host_from_cli, open_browser=False,
+            workers=workers,
         )
         self.results: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._busy = False
@@ -292,6 +293,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="bind port (default: 8765 or CONTROL_PANEL_PORT)",
     )
     parser.add_argument(
+        "--workers", type=int, default=1,
+        help="Sanic workers for --server launches only; the GUI uses one in-process server",
+    )
+    parser.add_argument(
         "--verbose", action="store_true",
         help="Mirror logs to the console (or set ZBCP_VERBOSE=1)",
     )
@@ -312,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     root = tk.Tk()
     ControlPanelGUI(
         root, args.host, args.port, host_from_cli=args.host_from_cli,
-        start_server=args.start_server,
+        start_server=args.start_server, workers=args.workers,
     )
     root.mainloop()
     return 0

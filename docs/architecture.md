@@ -6,12 +6,14 @@
 | --- | --- |
 | `control_panel/app.py` | HTTP routes, HTML assembly, template rendering, hook/page dispatch, server entry point |
 | `control_panel/ai.py` | AI Manager: provider definitions, key validation/masking, model fetch, cache and sorting |
-| `control_panel/scheduler.py` | In-process scheduler: job-type registry, interval dispatch, execution and bounded run logs |
+| `control_panel/scheduler.py` | Job-type registry, interval dispatch, local/Redis Streams transport, execution and bounded run logs |
+| `control_panel/worker.py` | Dedicated Python job worker: consumes queued job ids without an HTTP server |
+| `control_panel/nodes.py` | Named node registry: display name, key, fixed URL and shared secret for peer panels |
 | `control_panel/services.py` | DB-backed service specs, port status, start/stop/restart, service logs |
 | `control_panel/plugins.py` | Manifest validation, zip install, enable/disable/configure, plugin path resolution, page/hook registries |
 | `control_panel/db.py` | SQLite/PostgreSQL/MySQL schema, short-lived connections, portable upserts |
 | `control_panel/auth.py` | Optional login: PBKDF2 hashes, signed session cookies, failed-login throttle |
-| `control_panel/cache.py` | Shared TTL cache: in-memory default, optional Redis/Valkey backend |
+| `control_panel/cache.py` | Shared TTL cache: in-memory default, optional Redis/Valkey backend plus the scheduler's job stream |
 | `control_panel/http_client.py` | Verifying HTTPS helper; adds macOS system CAs for update/marketplace/AI fetches |
 | `control_panel/settings.py` | Bind IP and sidebar default state |
 | `control_panel/host.py` | Single source of OS detection (`windows`, `linux`, `macos`) |
@@ -24,7 +26,7 @@
 | `control_panel/gui.py` | Tkinter desktop GUI with the same actions as the TUI |
 | `launcher.py`, `gui_launcher.py`, `build.bat` | PyInstaller build; exe entry points (TUI/server, GUI) |
 | `control_panel/static/live.js` | Single 5-second `/api/live` poller; dispatches backend, navbar and page sections |
-| `plugins/<key>/pages.py` | Trusted handler module for a plugin's pages, hooks and `live_data()` |
+| `plugins/<key>/pages.py` | Trusted handler module for a plugin's pages, hooks, `live_data()` and optional `ws_handler()` |
 
 `app.py` contains no process manipulation; `services.py` contains no HTML. Keep
 that split.
@@ -65,6 +67,10 @@ that split.
    Its footer carries the copyright notice and external links to GitHub, the
    documentation guide on the public site, and the terms of service; those
    links are fixed HTTPS URLs, not request data.
+ 8. Browser WebSockets go to `/ws/plugin/<key>/<path>`. The core checks the login
+    session (when enabled), resolves the key through the plugin DB registry and
+    awaits `ws_handler(request, ws, path)` from that enabled plugin's trusted
+    `pages.py`; SSH Toolkit uses it for its persistent terminal.
 
 ## Server lifecycle and the executable
 
@@ -77,6 +83,23 @@ server loop, closes idle connections and aborts stragglers (browser keep-alive
 sockets would otherwise keep `serve_forever()` waiting), then joins the thread
 before closing the loop. Access logs are off; requests are logged to loguru
 instead, and Sanic's own info logs are silenced outside `--verbose`.
+
+Server-only launches accept `--workers 1..16` (or `ZKIT_WORKERS`). Values above
+one hand the server to Sanic's multiprocess runner; the TUI/GUI stay
+single-process so bind-IP restarts remain local, and job start/stop listeners
+run only in the primary worker.
+
+## Scheduler transports and the job worker
+
+By default the scheduler dispatches jobs in one in-process thread. Set
+`ZKIT_SCHEDULER_TRANSPORT=stream` to publish fixed job ids to the
+`zerrkit:jobs` Redis/Valkey stream and consume them from the `zerrkit-workers`
+group, or `worker` to publish only. `python control_panel/worker.py` runs a
+dedicated consumer with no HTTP server; it is the first step toward the phased
+multi-node plan in `multinode.md`. A failed broker connection degrades to local
+execution instead of breaking the panel, and `job_runs` stays the single source
+of truth for results. No new dependency is needed: the stream uses the same
+approved redis-py client as the cache.
 
 A published container image lives at `zerrtika/zerrkit` on Docker Hub (`latest`
 plus exact `version.json` tags). It is built from the matching committed GitHub
