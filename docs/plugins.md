@@ -137,7 +137,7 @@ Their helper commands pass `CREATE_NO_WINDOW` on Windows, so the windowless GUI
 never flashes a console during the five-second polls (System Monitor's PowerShell
 sampling is hidden for the same reason).
 
-### Docker Toolkit (`docker_toolkit`, 0.0.20)
+### Docker Toolkit (`docker_toolkit`, 0.0.21)
 
 Pages: `/docker/containers`, `/docker/compose`, `/docker/volumes`,
 `/docker/networks`, `/docker/settings`, plus `/api/docker/*` handlers. Every
@@ -174,10 +174,13 @@ list is a responsive card grid with one card per row; no HTML tables remain.
   operations use `docker compose` when the plugin is installed and fall back to
   the standalone `docker-compose` binary on Alpine and older installs.
 - **Remote nodes**: a Compose page picker lists the Docker nodes registered in
-  Settings → Nodes. **Deploy to node** copies the project's Compose file,
-  `.env` and extra files to that node's worker and runs `docker compose up`;
-  **Down on node** removes them there. Only registered keys are accepted and
-  the worker validates every file name before writing.
+  Settings → Nodes. The **Single container on node** form deploys one container
+  from a name, image, port mappings and `KEY=value` env lines — this is the
+  default deployment mode. The per-project **Deploy Compose to node** /
+  **Down Compose on node** buttons are the advanced path: they copy the
+  project's Compose file, `.env` and extra files to the worker and run
+  `docker compose`. Only registered keys are accepted and both sides validate
+  names and paths.
 - **Persistence**: settings, volumes and Compose projects live in
   `zerrkit_plugins/runtime/plugin_data/docker_toolkit/` (override with
   `ZBCP_DATA_DIR` in frozen builds), outside the plugin folder, so marketplace
@@ -185,7 +188,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.1)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.2)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not

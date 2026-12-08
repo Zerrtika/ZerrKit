@@ -34,9 +34,11 @@ and bind address are managed in Settings or via environment variables.
   that checks this repository for updates.
 - Core scheduler with local, Redis Streams and worker transports, remote Docker
   nodes with signed container-deployment calls, a trusted-plugin WebSocket
-  bridge and optional Sanic workers (`--workers`). Adding a node can deploy the
-  worker over SSH from a saved SSH Toolkit connection, or show a one-line
-  install command to run manually — no core app on the node.
+  bridge and optional Sanic workers (`--workers`). Adding a node deploys a
+  single worker container over SSH from a saved SSH Toolkit connection, or shows
+  a one-line install command to run manually — no core app or broker on the
+  node. Deployments to a node default to a single container; Compose projects
+  are an advanced mode.
 - Authentication is **on by default** with a first-run administrator setup and
   selectable session duration, exact-origin CORS and nonce-based CSP; disable it
   only on a trusted network. An in-memory or Redis/Valkey cache serves remote

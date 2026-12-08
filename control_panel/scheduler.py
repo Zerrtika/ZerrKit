@@ -63,7 +63,17 @@ BUILTIN_JOB_TYPES: dict[str, dict[str, Any]] = {
         "default_config": {"service_key": "", "action": "restart"},
     },
     "docker_deploy": {
-        "label": "Deploy to Docker node",
+        "label": "Deploy container to Docker node",
+        "description": "Deploy or manage one container on a registered remote Docker host.",
+        "handler": None,  # resolved directly below
+        "plugin_key": "",
+        "default_config": {
+            "node": "", "name": "", "image": "", "action": "deploy",
+            "ports": [], "env_vars": {},
+        },
+    },
+    "compose_deploy": {
+        "label": "Deploy Compose project to Docker node (advanced)",
         "description": "Run a fixed Compose action on a registered remote Docker host.",
         "handler": None,  # resolved directly below
         "plugin_key": "",
@@ -162,24 +172,49 @@ def _service_action(config: dict[str, Any]) -> dict[str, Any]:
     return {"ok": ok, "message": message, "lines": [message]}
 
 
-def _docker_deploy(config: dict[str, Any]) -> dict[str, Any]:
-    """Send a fixed Compose action to a registered Docker node's worker."""
-    node = str(config.get("node") or "").strip().lower()
-    if not nodes.find_node(node):
-        return {"ok": False, "message": f"Unknown or disabled Docker node '{node}'.", "lines": []}
-    result = nodes.docker_action(
-        node,
-        str(config.get("action") or "up"),
-        str(config.get("project") or ""),
-        compose=str(config.get("compose") or ""),
-        env=str(config.get("env") or ""),
-    )
+def _node_result(result: dict[str, Any]) -> dict[str, Any]:
     message = str(result.get("message") or "")
     return {
         "ok": bool(result.get("ok")),
         "message": message,
         "lines": [message] + str(result.get("output") or "").splitlines()[-20:],
     }
+
+
+def _docker_deploy(config: dict[str, Any]) -> dict[str, Any]:
+    """Deploy or manage ONE container on a registered Docker node."""
+    node = str(config.get("node") or "").strip().lower()
+    if not nodes.find_node(node):
+        return {"ok": False, "message": f"Unknown or disabled Docker node '{node}'.", "lines": []}
+    ports = config.get("ports")
+    env_vars = config.get("env_vars")
+    result = nodes.container_action(
+        node,
+        str(config.get("action") or "deploy"),
+        str(config.get("name") or ""),
+        image=str(config.get("image") or ""),
+        ports=[str(item) for item in ports] if isinstance(ports, list) else [],
+        env_vars={str(k): str(v) for k, v in env_vars.items()} if isinstance(env_vars, dict) else {},
+        volumes=[str(item) for item in config.get("volumes", [])] if isinstance(config.get("volumes"), list) else [],
+        network=str(config.get("network") or ""),
+        restart=str(config.get("restart") or "unless-stopped"),
+    )
+    return _node_result(result)
+
+
+def _compose_deploy(config: dict[str, Any]) -> dict[str, Any]:
+    """Advanced mode: run a fixed Compose action on a registered Docker node."""
+    node = str(config.get("node") or "").strip().lower()
+    if not nodes.find_node(node):
+        return {"ok": False, "message": f"Unknown or disabled Docker node '{node}'.", "lines": []}
+    result = nodes.compose_action(
+        node,
+        str(config.get("action") or "up"),
+        str(config.get("project") or ""),
+        compose=str(config.get("compose") or ""),
+        env=str(config.get("env") or ""),
+    )
+    return _node_result(result)
 
 
 def available_job_types() -> dict[str, dict[str, Any]]:
@@ -221,7 +256,10 @@ def _handler_for(job_type: str) -> Callable[[dict[str, Any]], Any]:
     if info is None:
         raise ValueError(f"Unknown job type '{job_type}'.")
     if info.get("plugin_key") == "" and info.get("handler") is None:
-        return _docker_deploy if job_type == "docker_deploy" else _service_action
+        return {
+            "docker_deploy": _docker_deploy,
+            "compose_deploy": _compose_deploy,
+        }.get(job_type, _service_action)
     module = plugins.load_page_module(str(info["plugin_key"]))
     handler = getattr(module, str(info["handler"]), None)
     if not callable(handler):
@@ -259,14 +297,23 @@ def validate_job(
             raise ValueError("Choose a registered service for service_key.")
         if str(config.get("action") or "") not in {"start", "stop", "restart"}:
             raise ValueError("action must be start, stop or restart.")
-    if job_type == "docker_deploy":
+    if job_type in {"docker_deploy", "compose_deploy"}:
         node = str(config.get("node") or "").strip().lower()
         if not nodes.find_node(node):
             raise ValueError("Choose a registered Docker node.")
-        if not nodes.PROJECT_RE.fullmatch(str(config.get("project") or "").strip().lower()):
-            raise ValueError("project must be 1-64 lowercase letters, digits, dash or underscore.")
-        if str(config.get("action") or "up") not in nodes.DOCKER_ACTIONS:
-            raise ValueError("action must be a fixed Docker Compose action.")
+        if job_type == "docker_deploy":
+            if not nodes.CONTAINER_RE.fullmatch(str(config.get("name") or "").strip().lower()):
+                raise ValueError("name must be 1-64 lowercase letters, digits, dash or underscore.")
+            action = str(config.get("action") or "deploy")
+            if action not in nodes.CONTAINER_ACTIONS:
+                raise ValueError("action must be a fixed container action.")
+            if action == "deploy" and not nodes.IMAGE_RE.fullmatch(str(config.get("image") or "")):
+                raise ValueError("Enter a valid container image for deploy.")
+        else:
+            if not nodes.PROJECT_RE.fullmatch(str(config.get("project") or "").strip().lower()):
+                raise ValueError("project must be 1-64 lowercase letters, digits, dash or underscore.")
+            if str(config.get("action") or "up") not in nodes.COMPOSE_ACTIONS:
+                raise ValueError("action must be a fixed Docker Compose action.")
     return {
         "name": clean_name,
         "job_type": job_type,

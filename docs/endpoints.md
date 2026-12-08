@@ -171,8 +171,10 @@ worker on that host manually. `save` with `deploy=1` and an `ssh_connection`
 name (from SSH Toolkit) installs it over SSH instead; both responses include
 that command. The panel itself calls a node's worker at `POST /api/node/docker`
 with signed headers; that endpoint is served by `zerrkit_worker`, not by the
-panel. The fixed body is `action`, `project`, optional `compose`, `env`, `files`
-and `lines`.
+panel. The default body deploys one container: `action`, `name`, and for
+`deploy` an `image`, with optional `ports`, `env_vars`, `volumes`, `network` and
+`restart`. With `"mode": "compose"` the body is `action`, `project`, optional
+`compose`, `env`, `files` and `lines`.
 
 ### Shared live poll
 

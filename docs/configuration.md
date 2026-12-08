@@ -152,8 +152,12 @@ host services, PIDs and loopback port status stay with this panel. Browser
 requests select a node key; the address and token always come from this
 registry. The worker accepts signed calls at `/api/node/ping` and
 `/api/node/docker` when the `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers
-match. Only fixed Compose actions (`up`, `down`, `restart`, `stop`, `start`,
-`status`, `logs`) are sent; project and file names are validated on both sides.
+match. The default action deploys **one container** (`docker run` with a fixed
+argv built from a validated image name, container name, port mappings and env
+vars); actions are `deploy`, `remove`, `restart`, `stop`, `start`, `status` and
+`logs`. Compose projects remain available as an explicit advanced mode with a
+`mode: "compose"` payload and `up`/`down`/`restart`/`stop`/`start`/`status`/
+`logs` actions. Project, container and file names are validated on both sides.
 
 Adding a node offers two ways to install the worker, with no core panel on the
 node. With SSH Toolkit installed and enabled, select a saved key-based
@@ -168,9 +172,12 @@ private and firewall the port.
 Docker Toolkit offers **Deploy to node** / **Down on node** buttons on each
 Compose project, and Reverse Proxy Toolkit has a **Deploy to Docker node**
 selector plus a default node in its global settings. A scheduled job of type
-`docker_deploy` carries `{"node": "<key>", "action": "up", "project": "<name>",
-"compose": "…"}` to deploy on a node. Stream job configs are capped at 20 KB,
-so large Compose projects should use the toolkits' on-demand HTTP deployment.
+`docker_deploy` carries `{"node": "<key>", "action": "deploy", "name": "<name>",
+"image": "<image>", "ports": [], "env_vars": {}}` to deploy one container on a
+node. The advanced `compose_deploy` type uses `{"node": "<key>", "action":
+"up", "project": "<name>", "compose": "…"}`. Stream job configs are capped at
+20 KB, so large Compose projects should use the toolkits' on-demand HTTP
+deployment.
 
 If the broker is unreachable, the scheduler falls back to local execution and
 logs a warning; pages and job results keep working. No new runtime dependency

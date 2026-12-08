@@ -29,7 +29,14 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}$")
-DOCKER_ACTIONS = {"up", "down", "restart", "stop", "start", "status", "logs"}
+CONTAINER_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@:+\-]{0,199}$")
+PORT_RE = re.compile(r"^\d{1,5}:\d{1,5}(?:/(?:tcp|udp))?$")
+ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+VOLUME_RE = re.compile(r"^(/[^\s:]+):(/[^\s:]+)(?::(?:ro|rw))?$")
+RESTART_POLICIES = {"", "no", "on-failure", "always", "unless-stopped"}
+CONTAINER_ACTIONS = {"deploy", "remove", "restart", "stop", "start", "status", "logs"}
+COMPOSE_ACTIONS = {"up", "down", "restart", "stop", "start", "status", "logs"}
 MAX_NODES = 50
 MAX_FILE_BYTES = 200_000
 MAX_PAYLOAD_BYTES = 4_000_000
@@ -189,7 +196,68 @@ def call_node(
     return result if isinstance(result, dict) else {"ok": False, "message": "Invalid worker response."}
 
 
-def docker_action(
+def container_action(
+    node_key: str,
+    action: str,
+    name: str,
+    *,
+    image: str = "",
+    ports: list[str] | None = None,
+    env_vars: dict[str, str] | None = None,
+    volumes: list[str] | None = None,
+    network: str = "",
+    restart: str = "unless-stopped",
+    lines: int = 100,
+    timeout: float = 180.0,
+) -> dict[str, Any]:
+    """Deploy or manage ONE container on a remote Docker host (the default)."""
+    action = str(action or "").strip().lower()
+    name = str(name or "").strip().lower()
+    if action not in CONTAINER_ACTIONS:
+        return {"ok": False, "message": "Unsupported container action."}
+    if not CONTAINER_RE.fullmatch(name):
+        return {"ok": False, "message": "Container name must be 1-64 lowercase letters, digits, dash or underscore."}
+    clean_ports: list[str] = []
+    for mapping in ports or []:
+        item = str(mapping).strip()
+        match = PORT_RE.fullmatch(item)
+        if not match or not 1 <= int(item.split(":")[0]) <= 65535:
+            return {"ok": False, "message": f"Invalid port mapping: {item}"}
+        clean_ports.append(item)
+    clean_env: dict[str, str] = {}
+    for key, value in (env_vars or {}).items():
+        key = str(key)
+        text = str(value)
+        if not ENV_KEY_RE.fullmatch(key) or "\n" in text or "\r" in text:
+            return {"ok": False, "message": f"Invalid environment variable: {key}"}
+        clean_env[key] = text
+    clean_volumes: list[str] = []
+    for volume in volumes or []:
+        item = str(volume).strip()
+        if not VOLUME_RE.fullmatch(item) or ".." in item:
+            return {"ok": False, "message": f"Invalid volume mapping: {item}"}
+        clean_volumes.append(item)
+    policy = str(restart or "unless-stopped").strip().lower()
+    if policy not in RESTART_POLICIES:
+        return {"ok": False, "message": "Invalid restart policy."}
+    net = str(network or "").strip().lower()
+    if net and not PROJECT_RE.fullmatch(net):
+        return {"ok": False, "message": "Invalid network name."}
+    payload: dict[str, Any] = {
+        "mode": "container", "action": action, "name": name,
+        "ports": clean_ports, "env_vars": clean_env, "volumes": clean_volumes,
+        "network": net, "restart": policy or "unless-stopped",
+        "lines": max(1, min(int(lines), 500)),
+    }
+    if action == "deploy":
+        image = str(image or "").strip()
+        if not IMAGE_RE.fullmatch(image):
+            return {"ok": False, "message": "Enter a valid container image."}
+        payload["image"] = image
+    return call_node(node_key, "/api/node/docker", payload, timeout=timeout)
+
+
+def compose_action(
     node_key: str,
     action: str,
     project: str,
@@ -200,15 +268,11 @@ def docker_action(
     lines: int = 100,
     timeout: float = 180.0,
 ) -> dict[str, Any]:
-    """Run a fixed Compose action on a remote Docker host.
-
-    Only a registered node key is accepted; the worker validates the project
-    name and file names again before touching its filesystem.
-    """
+    """Advanced mode: run a fixed Compose action on a remote Docker host."""
     action = str(action or "").strip().lower()
     project = str(project or "").strip().lower()
-    if action not in DOCKER_ACTIONS:
-        return {"ok": False, "message": "Unsupported Docker action."}
+    if action not in COMPOSE_ACTIONS:
+        return {"ok": False, "message": "Unsupported Compose action."}
     if not PROJECT_RE.fullmatch(project):
         return {"ok": False, "message": "Project name must be 1-64 lowercase letters, digits, dash or underscore."}
     clean_files: dict[str, str] = {}
@@ -218,8 +282,8 @@ def docker_action(
             return {"ok": False, "message": f"Invalid project file name: {name}"}
         clean_files[relative] = str(content)
     payload: dict[str, Any] = {
-        "action": action, "project": project, "files": clean_files,
-        "lines": max(1, min(int(lines), 500)),
+        "mode": "compose", "action": action, "project": project,
+        "files": clean_files, "lines": max(1, min(int(lines), 500)),
     }
     for key, value in (("compose", compose), ("env", env)):
         text = str(value or "")
@@ -230,6 +294,11 @@ def docker_action(
     if sum(len(str(value).encode("utf-8")) for value in payload.values()) > MAX_PAYLOAD_BYTES:
         return {"ok": False, "message": "Deployment payload is too large."}
     return call_node(node_key, "/api/node/docker", payload, timeout=timeout)
+
+
+def docker_action(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """Backwards-compatible alias for the advanced Compose mode."""
+    return compose_action(*args, **kwargs)
 
 
 def ping(node_key: str) -> dict[str, Any]:
