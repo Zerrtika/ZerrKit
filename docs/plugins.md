@@ -383,7 +383,7 @@ the POST bridge; list responses never contain secrets. State lives in
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
 
-## SSH Toolkit (`ssh_toolkit`, 0.1.13)
+## SSH Toolkit (`ssh_toolkit`, 0.1.14)
 
 A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
 launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
@@ -403,7 +403,7 @@ reader pushes output to the browser as soon as it arrives (no 100ms poll), and
 the renderer keeps a fixed viewport plus a 5000-line scrollback with
 frame-coalesced repaints, so even heavy output stays responsive. The header
 shows the live cursor position as `Ln <row>, Col <column>`, counting scrolled
-lines.
+lines, and a blinking block cursor marks that position in the output.
 
 The core registers a generic WebSocket bridge, `/ws/plugin/<key>/<path>`,
 which resolves the plugin key through the DB registry and calls an async
