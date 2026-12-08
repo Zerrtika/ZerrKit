@@ -383,7 +383,7 @@ the POST bridge; list responses never contain secrets. State lives in
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
 
-## SSH Toolkit (`ssh_toolkit`, 0.1.10)
+## SSH Toolkit (`ssh_toolkit`, 0.1.12)
 
 A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
 launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
@@ -398,7 +398,10 @@ renderer answers DA/DSR/XTGETTCAP queries with minimal xterm-like replies, so
 fish and other shells don't wait 10 seconds for terminal identity, and it
 defers repainting while text is selected so output can be copied. The ssh
 process gets `TERM=xterm-256color` / `COLORTERM=truecolor`, and the renderer
-handles basic, 256-colour and RGB SGR sequences so prompts are coloured.
+handles basic, 256-colour and RGB SGR sequences so prompts are coloured. The
+reader pushes output to the browser as soon as it arrives (no 100ms poll), and
+the renderer keeps a fixed viewport plus a 5000-line scrollback with
+frame-coalesced repaints, so even heavy output stays responsive.
 
 The core registers a generic WebSocket bridge, `/ws/plugin/<key>/<path>`,
 which resolves the plugin key through the DB registry and calls an async
