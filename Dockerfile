@@ -12,8 +12,10 @@ WORKDIR /app
 # /var/run/docker.sock, so the image needs a CLI that can speak to it. The
 # Debian docker-cli and docker-compose packages provide the CLI and the
 # Compose plugin used by both Docker plugins, without bundling a daemon.
+# openssh-client is required by the SSH Toolkit's browser terminal; without it
+# the plugin starts but every connection reports that ssh is missing from PATH.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends docker-cli docker-compose \
+    && apt-get install -y --no-install-recommends docker-cli docker-compose openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./

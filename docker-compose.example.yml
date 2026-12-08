@@ -5,7 +5,7 @@
 services:
   zerrkit:
     build: .
-    image: zerrtika/zerrkit:0.1.0
+    image: zerrtika/zerrkit:0.1.1
     container_name: zerrkit
     restart: unless-stopped
     # The image entry point runs the web server as a CLI process, bound to
@@ -27,3 +27,4 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       # Optional: mount a host plugins/ directory to keep installed plugins.
       # - ./plugins:/app/plugins
+

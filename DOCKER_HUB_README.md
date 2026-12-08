@@ -53,7 +53,7 @@ is accepted and ignored for compatibility with the standalone executable.
 ```yaml
 services:
   zerrkit:
-    image: zerrtika/zerrkit:0.1.0
+    image: zerrtika/zerrkit:0.1.1
     container_name: zerrkit
     restart: unless-stopped
     ports:
@@ -71,9 +71,10 @@ A complete example is in
 
 | Tag | Meaning |
 | --- | --- |
-| `latest` | Most recent published release (0.1.0) |
-| `0.1.0` | Exact release, matching `version.json` in the GitHub repository |
-| `0.0.9` | Previous release |
+| `latest` | Most recent published release (0.1.1) |
+| `0.1.1` | Exact release, matching `version.json` in the GitHub repository |
+| `0.1.0` | Previous release |
+| `0.0.9` | Older release |
 | `0.0.7` | Older release |
 | `0.0.6` | Older release |
 
@@ -117,7 +118,8 @@ forwarded as CLI flags, for example `--verbose`.
   marketplace, plugin pages, `/applog`, `/maintenance`, `/ai` and `/health`.
 - A Docker CLI with the Compose plugin is included so the Docker Toolkit can
   use a mounted `/var/run/docker.sock` to manage host containers, Compose
-  projects, volumes and networks.
+  projects, volumes and networks. An OpenSSH client is included so SSH Toolkit
+  can open terminal sessions from the container.
 - The published catalog and plugin sources are in the separate
   [zerrkit_plugins](https://github.com/Zerrtika/zerrkit_plugins) repository.
 
@@ -135,3 +137,4 @@ Maintained by **Zerrtika**. Runtime dependencies: Sanic, loguru, redis-py,
 psycopg 3 and PyMySQL. Only approved third-party runtime dependencies are used;
 the desktop builds use PyInstaller as
 a build-only tool.
+

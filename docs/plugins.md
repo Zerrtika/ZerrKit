@@ -395,7 +395,9 @@ The core registers a generic WebSocket bridge, `/ws/plugin/<key>/<path>`,
 which resolves the plugin key through the DB registry and calls an async
 `ws_handler(request, ws, path)` in the enabled plugin's trusted `pages.py`.
 SSH Toolkit starts `ssh -tt` with `shell=False` and keeps the process owned by
-the panel, not by the tab; a session id stored in the browser reattaches to the
+the panel, not by the tab. The `ssh` client must be on the panel's PATH: the
+published container image includes `openssh-client`; on other hosts install the
+OpenSSH client (or declare `ssh` in the manifest's `requirements`); a session id stored in the browser reattaches to the
 same process after a refresh or a new login. POSIX hosts get a real PTY and
 honour terminal resize; Windows uses `ssh -tt` over pipes. The local terminal
 renders common ANSI colour/cursor sequences and forwards Tab, Ctrl+C, Ctrl+D,

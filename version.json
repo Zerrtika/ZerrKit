@@ -1,4 +1,4 @@
 {
-  "version": "0.1.0",
-  "notes": "Secure defaults (auth by default, PostgreSQL when reachable), named nodes with signed peer calls, Redis Streams/Python+Go workers, Sanic workers, Credentials and SSH toolkits, and node-aware proxy deployment."
+  "version": "0.1.1",
+  "notes": "Container image now ships openssh-client so SSH Toolkit works out of the box; SSH Toolkit 0.1.2 fixes connection saving and terminal lookup."
 }

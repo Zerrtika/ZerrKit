@@ -5,7 +5,7 @@
 # The port stays on the host loopback; keep it there unless you add TLS.
 services:
   zerrkit:
-    image: zerrtika/zerrkit:0.1.0
+    image: zerrtika/zerrkit:0.1.1
     container_name: zerrkit
     restart: unless-stopped
     depends_on: []
@@ -22,3 +22,4 @@ services:
       # Docker Toolkit manages the host daemon through its socket. This grants
       # root-equivalent host access — omit the mount if you do not need it.
       - /var/run/docker.sock:/var/run/docker.sock
+
