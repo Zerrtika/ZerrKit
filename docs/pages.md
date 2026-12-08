@@ -78,9 +78,12 @@ Credentials Toolkit has one HTML page (`/credentials/vault`, group
 **Credentials Toolkit**) and one JSON bridge (`/api/credentials`). Its actions
 are fixed names (`list`, `get`, `save`, `delete`, `generate_password`,
 `generate_key`); password generation uses `secrets`, and key generation calls
-`ssh-keygen` with fixed argv. SSH Toolkit has two grouped HTML pages
-(`/ssh/connections` and `/ssh/terminal`) and two JSON pages (`/api/ssh` and
-`/api/ssh/credentials`). It also implements `ws_handler` for the core's
+`ssh-keygen` with fixed argv. SSH Toolkit has three grouped HTML pages
+(`/ssh/connections`, `/ssh/terminal` and `/ssh/settings`) and three JSON pages
+(`/api/ssh`, `/api/ssh/credentials` and `/api/ssh/settings`). The settings page
+stores a default remote shell and a terminal theme (font, size, colours) in
+`runtime/plugin_data/ssh_toolkit/settings.json`; values are validated before use
+and the shell is passed as a fixed ssh argument. It also implements `ws_handler` for the core's
 WebSocket bridge (below); the terminal page keeps a session id in local
 storage so a browser refresh or a fresh login reattaches to the same remote
 process.

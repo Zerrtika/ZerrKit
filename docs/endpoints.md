@@ -48,6 +48,7 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/firewall/iptables\|ufw\|nftables` | Zones/chains, rules, add form and disabled-rule list per engine (Firewall Toolkit plugin, Linux only) |
 | GET | `/credentials/vault` | Credential list, add/edit forms and password/key generators (Credentials Toolkit plugin, when enabled) |
 | GET | `/ssh/connections` | Saved SSH connections and the add/edit form (SSH Toolkit plugin, when enabled) |
+| GET | `/ssh/settings` | Default remote shell and terminal theme settings (SSH Toolkit plugin, when enabled) |
 | GET | `/ssh/terminal?connection=<name>` | Browser terminal; reuses the session id in local storage (SSH Toolkit plugin, when enabled) |
 | GET | `/ai?provider=&sort=&dir=&refresh=1` | AI Manager: saved keys and sortable model catalogue |
 | GET | `/resources` | System/app/per-plugin usage (System Monitor plugin) |
@@ -98,6 +99,7 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | GET | `/api/database/status` | Database widget snapshot: `daemon`, `engines` (state, schema count, size), `total_schemas`, `total_size`, `backup_count`, `backup_size` (Database Toolkit plugin) |
 | GET | `/api/firewall/status` | Firewall widget snapshot: `distro`, `engines` (`enabled`, `available`, `version`, `rule_count`, `zone_count`, `disabled`), `total_rules` (Firewall Toolkit plugin, Linux only) |
 | GET | `/api/ssh/credentials` | Credential names/usernames offered as SSH auth sources: `available`, `credentials` (SSH Toolkit plugin) |
+| GET | `/api/ssh/settings` | Terminal settings, theme names and font choices (SSH Toolkit plugin) |
 | GET | `/api/gaming-performance/processes?refresh=1` | Running processes as `{pid, name}`; JSON `ok`, `processes` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/sample` | Latest sample, history, settings and `presentmon` flag; JSON `ok`, `monitoring` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/settings?action=toggle\|process\|interval\|install_presentmon\|presence\|leave&...` | Save on/off, PID/name or interval, start PresentMon's fixed winget install, or keep/stop page-scoped monitoring via a heartbeat; JSON `ok`, `message` (Win11GamingToolkit plugin) |
@@ -161,6 +163,7 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/api/firewall` | `action=toggle_engine\|install_engine\|add_rule\|change_rule\|restore_rule\|remove_disabled` with `engine` and validated rule fields; `change_rule` uses `op=disable\|remove`; JSON `ok`, `message` (Firewall Toolkit plugin, Linux only) |
 | POST | `/api/credentials` | `action=list\|get\|save\|delete\|generate_password\|generate_key`; list responses omit secrets, `get` returns the full credential (Credentials Toolkit plugin) |
 | POST | `/api/ssh` | `action=list\|get\|save\|delete\|kill`; `kill` ends the panel-owned SSH process for a `sid` (SSH Toolkit plugin) |
+| POST | `/api/ssh/settings` | `action=save\|reset\|get` for the default shell and terminal theme (SSH Toolkit plugin) |
 | WS | `/ws/plugin/<key>/<path>` | Generic trusted-plugin WebSocket bridge; login required when auth is on, 404-like close for disabled/unknown keys. SSH Toolkit uses `/ws/plugin/ssh_toolkit/terminal?sid=&connection=` |
 
 ### Shared live poll
