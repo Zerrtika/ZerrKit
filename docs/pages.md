@@ -80,10 +80,9 @@ are fixed names (`list`, `get`, `save`, `delete`, `generate_password`,
 `generate_key`); password generation uses `secrets`, and key generation calls
 `ssh-keygen` with fixed argv. SSH Toolkit has three grouped HTML pages
 (`/ssh/connections`, `/ssh/terminal` and `/ssh/settings`) and three JSON pages
-(`/api/ssh`, `/api/ssh/credentials` and `/api/ssh/settings`). The settings page
-stores a default remote shell and a terminal theme (font, size, colours) in
-`runtime/plugin_data/ssh_toolkit/settings.json`; values are validated before use
-and the shell is passed as a fixed ssh argument. It also implements `ws_handler` for the core's
+(`/api/ssh`, `/api/ssh/credentials` and `/api/ssh/settings`). The settings page stores the terminal theme (font, size, colours) in
+`runtime/plugin_data/ssh_toolkit/settings.json`; the shell is set per connection
+and passed as a fixed ssh argument. Values are validated before use. It also implements `ws_handler` for the core's
 WebSocket bridge (below); the terminal page keeps a session id in local
 storage so a browser refresh or a fresh login reattaches to the same remote
 process.

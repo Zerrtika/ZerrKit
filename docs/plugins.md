@@ -383,14 +383,14 @@ the POST bridge; list responses never contain secrets. State lives in
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
 
-## SSH Toolkit (`ssh_toolkit`, 0.2.0)
+## SSH Toolkit (`ssh_toolkit`, 0.2.1)
 
 A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
 launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
-**Connections** (`/ssh/connections`) saves host, port, username and an auth
-source (none, a saved credential, a password or a private key), **Settings**
-(`/ssh/settings`) sets the default remote shell and terminal theme, and
-**Terminal** (`/ssh/terminal`) opens a browser terminal in a 75%-width,
+**Connections** (`/ssh/connections`) saves host, port, username, a per-connection
+shell (blank = the host's login shell) and an auth source (none, a saved
+credential, a password or a private key), **Settings** (`/ssh/settings`) sets the
+terminal theme, and **Terminal** (`/ssh/terminal`) opens a browser terminal in a 75%-width,
 75%-height container. A tab bar manages several independent SSH sessions: pick
 a saved connection and press **New session**, switch with the session buttons,
 or end the active one with **End session**. Session ids are kept in the browser
