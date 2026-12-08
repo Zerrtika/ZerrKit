@@ -383,7 +383,7 @@ the POST bridge; list responses never contain secrets. State lives in
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
 
-## SSH Toolkit (`ssh_toolkit`, 0.1.8)
+## SSH Toolkit (`ssh_toolkit`, 0.1.9)
 
 A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
 launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
@@ -393,7 +393,10 @@ source (none, a saved credential, a password or a private key), and
 75%-height container. A tab bar manages several independent SSH sessions: pick
 a saved connection and press **New session**, switch with the session buttons,
 or end the active one with **End session**. Session ids are kept in the browser
-and the URL, so a refresh reattaches to the same panel-owned ssh process.
+and the URL, so a refresh reattaches to the same panel-owned ssh process. The
+renderer answers DA/DSR/XTGETTCAP queries with minimal xterm-like replies, so
+fish and other shells don't wait 10 seconds for terminal identity, and it
+defers repainting while text is selected so output can be copied.
 
 The core registers a generic WebSocket bridge, `/ws/plugin/<key>/<path>`,
 which resolves the plugin key through the DB registry and calls an async
