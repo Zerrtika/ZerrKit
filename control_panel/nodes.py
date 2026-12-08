@@ -1,9 +1,13 @@
-"""Named ZerrKit nodes for multi-node deployments.
+"""Named remote Docker hosts for ZerrKit.
 
-A node is a *display name* chosen by the user plus a stable key, a fixed panel
-URL and a shared secret. The panel never builds a URL or command from browser
-input: request data selects a registered node key, and the address/token come
-from this trusted registry.
+A node is a *display name* chosen by the user plus a stable key, the URL of a
+ZerrKit worker running on that host, and a shared secret. Nodes are Docker
+hosts, not additional panels: the worker deploys and manages containers there
+while host services, PIDs and port status stay with the panel.
+
+The panel never builds a URL or command from browser input: request data
+selects a registered node key, and the address/token come from this trusted
+registry. Only fixed Docker actions are sent to a node.
 """
 
 from __future__ import annotations
@@ -23,7 +27,12 @@ except ImportError:  # when control_panel/ is on sys.path
 NODES_KEY = "node_registry"
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
+PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}$")
+DOCKER_ACTIONS = {"up", "down", "restart", "stop", "start", "status", "logs"}
 MAX_NODES = 50
+MAX_FILE_BYTES = 200_000
+MAX_PAYLOAD_BYTES = 4_000_000
 
 
 def _decode(value: Any) -> list[dict[str, Any]]:
@@ -101,11 +110,11 @@ def validate_node(item: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     try:
         parsed = urlparse(url)
     except ValueError:
-        return None, "Invalid node URL."
+        return None, "Invalid worker URL."
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return None, "Node URL must start with http:// or https:// and include a host."
+        return None, "Worker URL must start with http:// or https:// and include a host."
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        return None, "Node URL must not contain credentials, a query or a fragment."
+        return None, "Worker URL must not contain credentials, a query or a fragment."
     if len(token) < 16 or len(token) > 256:
         return None, "Shared secret must be 16-256 characters."
     return {
@@ -142,10 +151,11 @@ def delete(key: str) -> bool:
 def call_node(
     node_key: str, path: str, payload: dict[str, Any], *, timeout: float = 20.0
 ) -> dict[str, Any]:
-    """Call a fixed path on a registered node with its shared secret.
+    """Call a fixed endpoint on a registered Docker host's worker.
 
     ``path`` is a fixed allowlisted string from plugin/core code; it is never
-    taken from a browser request.
+    taken from a browser request. The node's URL and secret come from the
+    trusted registry, not from request data.
     """
     import urllib.error
     import urllib.request
@@ -153,7 +163,7 @@ def call_node(
     node = find_node(node_key)
     if node is None:
         return {"ok": False, "message": f"Unknown or disabled node '{node_key}'."}
-    if path not in {"/api/node/proxy/deploy", "/api/node/ping"}:
+    if path not in {"/api/node/ping", "/api/node/docker"}:
         return {"ok": False, "message": "Unsupported node action."}
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
@@ -169,14 +179,57 @@ def call_node(
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read(200000)
     except urllib.error.HTTPError as exc:
-        return {"ok": False, "message": f"Node returned HTTP {exc.code}."}
+        return {"ok": False, "message": f"Worker returned HTTP {exc.code}."}
     except Exception as exc:
-        return {"ok": False, "message": f"Node unreachable: {exc}"[:300]}
+        return {"ok": False, "message": f"Worker unreachable: {exc}"[:300]}
     try:
         result = json.loads(raw)
     except (TypeError, ValueError):
-        return {"ok": False, "message": "Node returned invalid JSON."}
-    return result if isinstance(result, dict) else {"ok": False, "message": "Invalid node response."}
+        return {"ok": False, "message": "Worker returned invalid JSON."}
+    return result if isinstance(result, dict) else {"ok": False, "message": "Invalid worker response."}
+
+
+def docker_action(
+    node_key: str,
+    action: str,
+    project: str,
+    *,
+    compose: str = "",
+    env: str = "",
+    files: dict[str, str] | None = None,
+    lines: int = 100,
+    timeout: float = 180.0,
+) -> dict[str, Any]:
+    """Run a fixed Compose action on a remote Docker host.
+
+    Only a registered node key is accepted; the worker validates the project
+    name and file names again before touching its filesystem.
+    """
+    action = str(action or "").strip().lower()
+    project = str(project or "").strip().lower()
+    if action not in DOCKER_ACTIONS:
+        return {"ok": False, "message": "Unsupported Docker action."}
+    if not PROJECT_RE.fullmatch(project):
+        return {"ok": False, "message": "Project name must be 1-64 lowercase letters, digits, dash or underscore."}
+    clean_files: dict[str, str] = {}
+    for name, content in (files or {}).items():
+        relative = str(name or "").strip().replace("\\", "/").lstrip("/")
+        if not FILE_RE.fullmatch(relative) or ".." in relative.split("/"):
+            return {"ok": False, "message": f"Invalid project file name: {name}"}
+        clean_files[relative] = str(content)
+    payload: dict[str, Any] = {
+        "action": action, "project": project, "files": clean_files,
+        "lines": max(1, min(int(lines), 500)),
+    }
+    for key, value in (("compose", compose), ("env", env)):
+        text = str(value or "")
+        if len(text.encode("utf-8")) > MAX_FILE_BYTES:
+            return {"ok": False, "message": f"{key} file is too large (200 KB limit)."}
+        if text:
+            payload[key] = text
+    if sum(len(str(value).encode("utf-8")) for value in payload.values()) > MAX_PAYLOAD_BYTES:
+        return {"ok": False, "message": "Deployment payload is too large."}
+    return call_node(node_key, "/api/node/docker", payload, timeout=timeout)
 
 
 def ping(node_key: str) -> dict[str, Any]:

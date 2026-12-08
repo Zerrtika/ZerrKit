@@ -8,7 +8,7 @@
 | `control_panel/ai.py` | AI Manager: provider definitions, key validation/masking, model fetch, cache and sorting |
 | `control_panel/scheduler.py` | Job-type registry, interval dispatch, local/Redis Streams transport, execution and bounded run logs |
 | `control_panel/worker.py` | Dedicated Python job worker: consumes queued job ids without an HTTP server |
-| `control_panel/nodes.py` | Named node registry: display name, key, fixed URL and shared secret for peer panels |
+| `control_panel/nodes.py` | Docker node registry: display name, key, worker URL, shared secret and signed Compose calls |
 | `control_panel/services.py` | DB-backed service specs, port status, start/stop/restart, service logs |
 | `control_panel/plugins.py` | Manifest validation, zip install, enable/disable/configure, plugin path resolution, page/hook registries |
 | `control_panel/db.py` | SQLite/PostgreSQL/MySQL schema, short-lived connections, portable upserts |
@@ -41,8 +41,8 @@ that split.
    `_auth_guard` verifies the signed `zkit_session` cookie before any route
    runs. Pages redirect to `/auth/login`; `/api/*` and JSON requests get `401`.
    `/health`, `/static/*`, `/auth/setup`, `/auth/login` and `/auth/logout` stay
-   public; `/api/node/*` and `/api/nodes/result` authenticate via
-   `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers. A response
+   public; signed worker routes (`/api/node/*`, `/api/nodes/result`)
+   authenticate via `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers. A response
    middleware adds the nonce-based CSP plus hardening headers and allowed CORS
    headers.
 3. Unknown GET paths fall through to a catch-all route, which checks
@@ -97,10 +97,11 @@ By default the scheduler dispatches jobs in one in-process thread. Set
 `ZKIT_SCHEDULER_TRANSPORT=stream` to publish fixed job ids to the
 `zerrkit:jobs` Redis/Valkey stream and consume them from the `zerrkit-workers`
 group, or `worker` to publish only. `python control_panel/worker.py` runs a
-dedicated consumer with no HTTP server; it is the first step toward the phased
-multi-node plan in `multinode.md`. A stateless Go worker in the separate
-`zerrkit_worker/` repository can consume the same stream for fixed no-op and
-HTTP-check jobs on named nodes; `docker-compose.worker.example.yml` runs it with
+dedicated consumer with no HTTP server for plugin jobs. The Go worker in the
+separate `zerrkit_worker/` repository runs on a remote Docker node: it deploys
+Compose projects over signed HTTP (`/api/node/docker`) and optionally consumes
+the same stream for scheduled `docker_deploy` jobs. Its projects live on that
+host, not on the panel. `docker-compose.worker.example.yml` runs it with
 PostgreSQL, Valkey and the panel. A failed broker connection degrades to local
 execution instead of breaking the panel, and `job_runs` stays the single source
 of truth for results. No new dependency is needed: the stream uses the same

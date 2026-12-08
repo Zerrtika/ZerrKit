@@ -113,8 +113,8 @@ forwarded as CLI flags, for example `--verbose`.
   step and an on-demand log viewer.
 - Plugin pages, the marketplace and the template hook system; host OS detection
   decides which plugins can be installed and enabled.
-- `/settings` (bind IP, authentication, CORS, cache, storage, named nodes and
-  sidebar), `/auth/setup` first-run login, `/scheduler`, `/plugins` plus the
+- `/settings` (bind IP, authentication, CORS, cache, storage, remote Docker
+  nodes and sidebar), `/auth/setup` first-run login, `/scheduler`, `/plugins` plus the
   marketplace, plugin pages, `/applog`, `/maintenance`, `/ai` and `/health`.
 - A Docker CLI with the Compose plugin is included so the Docker Toolkit can
   use a mounted `/var/run/docker.sock` to manage host containers, Compose

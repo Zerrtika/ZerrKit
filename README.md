@@ -32,9 +32,9 @@ and bind address are managed in Settings or via environment variables.
   adds `/resources`, `/processes` and the CPU/RAM navbar badge.
 - Core tooling: AI Manager, an app log viewer, settings and a maintenance page
   that checks this repository for updates.
-- Core scheduler with local, Redis Streams and worker transports, named nodes
-  with signed peer calls, a trusted-plugin WebSocket bridge and optional Sanic
-  workers (`--workers`).
+- Core scheduler with local, Redis Streams and worker transports, remote Docker
+  nodes with signed container-deployment calls, a trusted-plugin WebSocket
+  bridge and optional Sanic workers (`--workers`).
 - Authentication is **on by default** with a first-run administrator setup and
   selectable session duration, exact-origin CORS and nonce-based CSP; disable it
   only on a trusted network. An in-memory or Redis/Valkey cache serves remote
@@ -127,7 +127,7 @@ disable it only on a trusted network.
    `docker-compose.valkey-postgres.example.yml` (app + PostgreSQL + Valkey),
    `docker-compose.full.example.yml` (app + PostgreSQL + Valkey + ZerrKit
    Logger), and `docker-compose.worker.example.yml` (app + PostgreSQL + Valkey +
-   the stateless Go worker). Change the example passwords and tokens before
+   a Go Docker node worker). Change the example passwords and tokens before
    using them.
 2. The app binds `0.0.0.0` inside the container so Docker can publish the port;
    Compose maps it to the **host's loopback only** and mounts `runtime/` and
@@ -153,10 +153,11 @@ Planned directions for the toolkit (not yet available):
   helpers and repo shortcuts.
 - **Backup toolkit** — scheduled and manual backups of host files, databases and
   plugin state, with restore and retention rules.
-- **Multi-host management** — register several hosts and control them from one
-  panel. Named nodes, signed peer calls, a Go worker and node-aware proxy
-  deployment are already available; broader cross-panel management remains
-  planned. The staged plan is in the workspace `multinode.md`.
+- **Multi-host Docker deployment** — register remote Docker hosts from one
+  panel. Each node runs a signed Go worker that deploys Compose projects;
+  Docker Toolkit and Reverse Proxy Toolkit can target a node. Nodes are Docker
+  hosts, not extra panels: host services and PIDs stay on the panel host. The
+  deployment details are in the workspace `multinode.md`.
 - **Core Linux system management** — services, packages, logs and system
   settings on Linux hosts.
 

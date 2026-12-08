@@ -205,11 +205,12 @@
 
       <section class="card card-border bg-base-100">
         <div class="card-body gap-3">
-          <h3 class="card-title text-base">Nodes</h3>
+          <h3 class="card-title text-base">Docker nodes</h3>
           <p class="text-sm text-base-content/60">
-            Give each host a display name of your choice. Toolkit actions can target
-            a named node; the address and shared secret are stored here, never in a
-            URL from the browser. Peer nodes accept calls with this shared secret.
+            Register a remote Docker host running a ZerrKit worker. Give it a display
+            name of your choice; the worker URL and shared secret are stored here,
+            never in a URL from the browser. Toolkits deploy containers on a node by
+            key. Nodes are Docker hosts, not additional panels.
           </p>
           {{NODES_HTML}}
           <form id="node-form" class="grid gap-2 md:grid-cols-2">
@@ -219,10 +220,10 @@
             <label class="form-control"><span class="label-text">Key (stable, lowercase)</span>
               <input class="input input-sm w-full" id="node-key" required maxlength="32"
                      placeholder="home_server"></label>
-            <label class="form-control md:col-span-2"><span class="label-text">Panel URL</span>
+            <label class="form-control md:col-span-2"><span class="label-text">Worker URL</span>
               <input class="input input-sm w-full" id="node-url" required
-                     placeholder="https://home.example.com:8765"></label>
-            <label class="form-control md:col-span-2"><span class="label-text">Shared secret</span>
+                     placeholder="http://192.168.1.50:8787"></label>
+            <label class="form-control md:col-span-2"><span class="label-text">Shared secret (same as the worker's ZKIT_WORKER_TOKEN)</span>
               <input class="input input-sm w-full" id="node-token" required minlength="16"
                      maxlength="256" placeholder="at least 16 characters"></label>
             <label class="label cursor-pointer justify-start gap-2"><input type="checkbox"

@@ -1494,7 +1494,7 @@ async def _auth_guard(request):
     path = request.path
     if path in {"/health", "/auth/login", "/auth/logout", "/auth/setup"} or path.startswith("/static/"):
         return None
-    # Node-to-node calls use a fixed shared secret, never a browser session.
+    # Signed worker calls use a fixed shared secret, never a browser session.
     if path.startswith("/api/node/") or path == "/api/nodes/result":
         node = await _work(
             nodes.authenticate_request,
@@ -2132,9 +2132,9 @@ async def settings_page(request):
             )
         nodes_html = (
             '<div class="overflow-x-auto"><table class="table table-sm w-full">'
-            '<thead><tr><th>Display name</th><th>Key</th><th>Address</th><th>Enabled</th><th></th></tr></thead>'
+            '<thead><tr><th>Display name</th><th>Key</th><th>Worker URL</th><th>Enabled</th><th></th></tr></thead>'
             '<tbody>' + "".join(node_rows) + '</tbody></table></div>'
-            if node_rows else '<p class="text-sm opacity-70">No nodes registered yet.</p>'
+            if node_rows else '<p class="text-sm opacity-70">No Docker nodes registered yet.</p>'
         )
         return _render_page(
             TEMPLATES / "settings.html",
@@ -2811,21 +2811,6 @@ async def plugin_websocket(request, ws, key, path):
             pass
 
 
-def _plugin_json_call(path: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Call an enabled plugin's JSON page handler from trusted core/node code."""
-    page = next((p for p in plugins.plugin_pages()
-                 if p["path"] == path and p.get("kind") == "json"), None)
-    if page is None:
-        return {"ok": False, "message": f"Plugin endpoint {path} is not enabled."}
-    module = plugins.load_page_module(str(page["key"]))
-    handler = getattr(module, str(page["handler"]), None)
-    if not callable(handler):
-        return {"ok": False, "message": "Plugin handler is unavailable."}
-    values = {key: [str(value)] for key, value in payload.items()}
-    result = handler(values)
-    return result if isinstance(result, dict) else {"ok": False, "message": "Invalid handler result."}
-
-
 @app.get("/api/nodes")
 async def api_nodes(request):
     """Registered nodes with display names; secrets are never returned."""
@@ -2858,21 +2843,9 @@ async def api_nodes_save(request):
 
 @app.post("/api/node/ping")
 async def api_node_ping(request):
-    """Node-to-node health check, authenticated by the shared registry."""
-    return _json({"ok": True, "node": {k: v for k, v in request.ctx.node.items() if k != "token"}})
-
-
-@app.post("/api/node/proxy/deploy")
-async def api_node_proxy_deploy(request):
-    """Fixed proxy deploy action for a peer node; payload stays inside core code."""
-    try:
-        payload = json.loads((await request.body()).decode("utf-8") or "{}")
-    except (ValueError, UnicodeDecodeError):
-        return _json({"ok": False, "message": "Invalid JSON."})
-    if not isinstance(payload, dict):
-        return _json({"ok": False, "message": "Expected an object."})
-    result = await _work(_plugin_json_call, "/api/proxy/deploy", payload)
-    return _json(result)
+    """Signed health check a Docker worker can use to verify the panel link."""
+    node = getattr(request.ctx, "node", None) or {}
+    return _json({"ok": True, "node": {k: v for k, v in node.items() if k != "token"}})
 
 
 @app.post("/api/nodes/result")

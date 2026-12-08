@@ -137,7 +137,7 @@ Their helper commands pass `CREATE_NO_WINDOW` on Windows, so the windowless GUI
 never flashes a console during the five-second polls (System Monitor's PowerShell
 sampling is hidden for the same reason).
 
-### Docker Toolkit (`docker_toolkit`, 0.0.19)
+### Docker Toolkit (`docker_toolkit`, 0.0.20)
 
 Pages: `/docker/containers`, `/docker/compose`, `/docker/volumes`,
 `/docker/networks`, `/docker/settings`, plus `/api/docker/*` handlers. Every
@@ -173,6 +173,11 @@ list is a responsive card grid with one card per row; no HTML tables remain.
   `open -a Docker` / `open -a OrbStack` (or `colima start`) on macOS. Compose
   operations use `docker compose` when the plugin is installed and fall back to
   the standalone `docker-compose` binary on Alpine and older installs.
+- **Remote nodes**: a Compose page picker lists the Docker nodes registered in
+  Settings → Nodes. **Deploy to node** copies the project's Compose file,
+  `.env` and extra files to that node's worker and runs `docker compose up`;
+  **Down on node** removes them there. Only registered keys are accepted and
+  the worker validates every file name before writing.
 - **Persistence**: settings, volumes and Compose projects live in
   `zerrkit_plugins/runtime/plugin_data/docker_toolkit/` (override with
   `ZBCP_DATA_DIR` in frozen builds), outside the plugin folder, so marketplace
@@ -180,7 +185,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.0)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.1)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
@@ -199,6 +204,10 @@ plugin must be installed and enabled first.
   Deploy runs `docker compose up -d`, and status polls every five seconds. All
   Compose calls go through a cached command probe that uses the standalone
   `docker-compose` binary when the Compose plugin is absent (common on Alpine).
+  With a Docker node selected, the generated Compose file uses paths relative
+  to the project folder and is sent to that node's worker together with the
+  config, env and extra files; the worker runs it on the remote daemon. This
+  replaces the old peer-panel proxy deploy call.
 - When the control panel itself runs in Docker with a mounted daemon socket,
   generated Compose bind sources are translated from the panel's mount paths to
   the host's paths (found by inspecting the panel container). Without that

@@ -93,4 +93,5 @@ jobs:
             default with a first-run setup. Docker images are published
             separately as `zerrtika/zerrkit:<version>` and `latest`.
           files: assets/*
+          overwrite_files: true
           generate_release_notes: true

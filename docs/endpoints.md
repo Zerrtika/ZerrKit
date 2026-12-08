@@ -10,8 +10,8 @@ to enabled plugin JSON pages; every other POST route above wins over it.
 Authentication is on by default; `_auth_guard` runs before every route:
 pages redirect to `/auth/login?next=…`, while `/api/*` and JSON requests return
 `401`. `/health`, `/static/*`, `/auth/setup`, `/auth/login` and `/auth/logout`
-stay public; node routes (`/api/node/*`, `/api/nodes/result`) authenticate via
-`X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers instead.
+stay public; signed worker routes (`/api/node/*`, `/api/nodes/result`)
+authenticate via `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers instead.
 
 An unknown path returns a themed HTML 404 page (`templates/not_found.html`
 inside the normal page shell) when the client accepts `text/html`; API and
@@ -147,11 +147,14 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/settings/central-logger/test` | Send one test entry to the submitted host/port/token without saving; redirect to `/settings` with the result |
 | POST | `/settings/bind-host` | Save bind IP, restart server, redirect to new address |
 | POST | `/settings/sidebar` | Save `open=1\|0`; JSON response when `Accept: application/json` |
-| GET | `/api/nodes` | Named nodes with display names and URLs (secrets omitted) |
+| GET | `/api/nodes` | Registered Docker nodes with display names and worker URLs (secrets omitted) |
 | POST | `/api/nodes` | `action=save\|delete\|ping` with node `key`, `name`, `url`, `token`, `enabled` |
-| POST | `/api/node/ping` | Peer-node health check authenticated by node key/token headers |
-| POST | `/api/node/proxy/deploy` | Peer-node fixed proxy deploy action (same headers); `action`, `proxy` |
+| POST | `/api/node/ping` | Signed health check a Docker worker can use to verify the panel link |
 | POST | `/api/nodes/result` | Go worker result (`run_id`, `ok`, `message`, `output`) with node headers |
+
+The panel calls a node's worker at `POST /api/node/docker` with signed headers;
+that endpoint is served by `zerrkit_worker`, not by the panel. The fixed body is
+`action`, `project`, optional `compose`, `env`, `files` and `lines`.
 | POST | `/scheduler` | Create job: `name`, `job_type`, `interval`, `config` (JSON), `enabled`; redirect to `/scheduler` |
 | POST | `/scheduler/<id>/edit` | Save a job with the same fields |
 | POST | `/scheduler/<id>/delete` | Delete a job and its run log |

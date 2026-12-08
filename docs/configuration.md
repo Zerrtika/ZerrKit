@@ -18,8 +18,8 @@ With authentication on:
 - Every page and API route except `/health`, `/static/*`, `/auth/setup`,
   `/auth/login` and `/auth/logout` requires a signed session cookie
   (`zkit_session`, HTTP-only, `SameSite=Lax`, `Secure` only when the request
-  itself is HTTPS). Node routes (`/api/node/*`, `/api/nodes/result`) instead
-  authenticate with `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers.
+  itself is HTTPS). Signed worker routes (`/api/node/*`, `/api/nodes/result`)
+  instead authenticate with `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers.
 - Unauthenticated page requests redirect to `/auth/login?next=…`; JSON requests
   (anything under `/api/` or with `Accept: application/json`) get `401` with
   `{"error": "Authentication required."}`.
@@ -132,29 +132,40 @@ gated to the primary worker.
   `python control_panel/worker.py` beside it to consume jobs. The worker needs
   the Redis/Valkey cache configured above and reads the same DB and plugin data
   root. `ZKIT_SCHEDULER_TRANSPORT=worker` is the one-command switch.
-  A stateless Go worker is also published at
-  <https://github.com/Zerrtika/zerrkit_worker>; it handles fixed/no-op and HTTP
-  check jobs on named nodes and reports results to `/api/nodes/result`. Its
-  `docker-compose.example.yml` runs Valkey, a panel and that worker together;
-  the main app's `docker-compose.worker.example.yml` adds PostgreSQL to the same
-  stack. Register the worker's key and secret under **Settings → Nodes** and
-  give jobs `{"action": "noop", "node": "<key>"}` so the Go worker claims them.
+  A Go Docker worker is also published at
+  <https://github.com/Zerrtika/zerrkit_worker>; it deploys Compose projects on
+  remote nodes over signed HTTP and can consume fixed jobs from the stream,
+  reporting results to `/api/nodes/result`. Its `docker-compose.example.yml`
+  runs Valkey, a panel and that worker together; the main app's
+  `docker-compose.worker.example.yml` adds PostgreSQL to the same stack.
+  Register the worker's key, URL and secret under **Settings → Nodes** and give
+  jobs a config such as `{"node": "<key>", "action": "up", "project":
+  "my-stack", "compose": "…"}`. The broker is optional for the worker's HTTP
+  endpoints; Redis is only needed for scheduled stream jobs.
 
-## Nodes (multi-node)
+## Docker nodes (multi-node)
 
-Settings → **Nodes** stores a user-chosen display name, a stable key, a fixed
-panel URL and a shared secret for each remote host. Browser requests select a
-node key; the address and token always come from this registry. Peer panels
-accept calls at `/api/node/ping` and `/api/node/proxy/deploy` when the
-`X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers match. The Reverse Proxy Toolkit
-offers a **Deploy to node** selector and a default node in its global settings.
-A scheduled job's JSON config may include `{"node": "<key>", "action": "noop"}`
-to route it to a Go worker for that node.
+Settings → **Nodes** stores a user-chosen display name, a stable key, the URL
+of a Go worker and a shared secret for each remote Docker host. A node is
+**not another panel**: the worker manages containers on its own host, while
+host services, PIDs and loopback port status stay with this panel. Browser
+requests select a node key; the address and token always come from this
+registry. The worker accepts signed calls at `/api/node/ping` and
+`/api/node/docker` when the `X-ZKIT-NODE-KEY` / `X-ZKIT-NODE-TOKEN` headers
+match. Only fixed Compose actions (`up`, `down`, `restart`, `stop`, `start`,
+`status`, `logs`) are sent; project and file names are validated on both sides.
+
+Docker Toolkit offers **Deploy to node** / **Down on node** buttons on each
+Compose project, and Reverse Proxy Toolkit has a **Deploy to Docker node**
+selector plus a default node in its global settings. A scheduled job of type
+`docker_deploy` carries `{"node": "<key>", "action": "up", "project": "<name>",
+"compose": "…"}` to deploy on a node. Stream job configs are capped at 20 KB,
+so large Compose projects should use the toolkits' on-demand HTTP deployment.
 
 If the broker is unreachable, the scheduler falls back to local execution and
 logs a warning; pages and job results keep working. No new runtime dependency
 is needed. See [architecture.md](architecture.md#scheduler-transports-and-the-job-worker)
-and the workspace `multinode.md` plan for the staged multi-node path.
+and the workspace `multinode.md` plan for deployment details.
 
 ## Storage backends (PostgreSQL when reachable, SQLite fallback)
 

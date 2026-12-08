@@ -25,10 +25,11 @@ from typing import Any, Callable
 from loguru import logger
 
 try:
-    from . import cache, db, plugins, services
+    from . import cache, db, nodes, plugins, services
 except ImportError:  # when control_panel/ is on sys.path
     import cache
     import db
+    import nodes
     import plugins
     import services
 
@@ -60,6 +61,15 @@ BUILTIN_JOB_TYPES: dict[str, dict[str, Any]] = {
         "handler": None,  # resolved directly below
         "plugin_key": "",
         "default_config": {"service_key": "", "action": "restart"},
+    },
+    "docker_deploy": {
+        "label": "Deploy to Docker node",
+        "description": "Run a fixed Compose action on a registered remote Docker host.",
+        "handler": None,  # resolved directly below
+        "plugin_key": "",
+        "default_config": {
+            "node": "", "project": "", "action": "up", "compose": "", "env": "",
+        },
     },
 }
 
@@ -152,6 +162,26 @@ def _service_action(config: dict[str, Any]) -> dict[str, Any]:
     return {"ok": ok, "message": message, "lines": [message]}
 
 
+def _docker_deploy(config: dict[str, Any]) -> dict[str, Any]:
+    """Send a fixed Compose action to a registered Docker node's worker."""
+    node = str(config.get("node") or "").strip().lower()
+    if not nodes.find_node(node):
+        return {"ok": False, "message": f"Unknown or disabled Docker node '{node}'.", "lines": []}
+    result = nodes.docker_action(
+        node,
+        str(config.get("action") or "up"),
+        str(config.get("project") or ""),
+        compose=str(config.get("compose") or ""),
+        env=str(config.get("env") or ""),
+    )
+    message = str(result.get("message") or "")
+    return {
+        "ok": bool(result.get("ok")),
+        "message": message,
+        "lines": [message] + str(result.get("output") or "").splitlines()[-20:],
+    }
+
+
 def available_job_types() -> dict[str, dict[str, Any]]:
     """Built-in types plus types exported by enabled plugins with pages."""
     types: dict[str, dict[str, Any]] = {
@@ -191,7 +221,7 @@ def _handler_for(job_type: str) -> Callable[[dict[str, Any]], Any]:
     if info is None:
         raise ValueError(f"Unknown job type '{job_type}'.")
     if info.get("plugin_key") == "" and info.get("handler") is None:
-        return _service_action
+        return _docker_deploy if job_type == "docker_deploy" else _service_action
     module = plugins.load_page_module(str(info["plugin_key"]))
     handler = getattr(module, str(info["handler"]), None)
     if not callable(handler):
@@ -229,6 +259,14 @@ def validate_job(
             raise ValueError("Choose a registered service for service_key.")
         if str(config.get("action") or "") not in {"start", "stop", "restart"}:
             raise ValueError("action must be start, stop or restart.")
+    if job_type == "docker_deploy":
+        node = str(config.get("node") or "").strip().lower()
+        if not nodes.find_node(node):
+            raise ValueError("Choose a registered Docker node.")
+        if not nodes.PROJECT_RE.fullmatch(str(config.get("project") or "").strip().lower()):
+            raise ValueError("project must be 1-64 lowercase letters, digits, dash or underscore.")
+        if str(config.get("action") or "up") not in nodes.DOCKER_ACTIONS:
+            raise ValueError("action must be a fixed Docker Compose action.")
     return {
         "name": clean_name,
         "job_type": job_type,
