@@ -383,7 +383,7 @@ the POST bridge; list responses never contain secrets. State lives in
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
 
-## SSH Toolkit (`ssh_toolkit`, 0.1.4)
+## SSH Toolkit (`ssh_toolkit`, 0.1.5)
 
 A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
 launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
