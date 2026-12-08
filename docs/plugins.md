@@ -383,13 +383,17 @@ the POST bridge; list responses never contain secrets. State lives in
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
 
-## SSH Toolkit (`ssh_toolkit`, 0.1.6)
+## SSH Toolkit (`ssh_toolkit`, 0.1.8)
 
 A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
 launchers). Two pages form one **SSH Toolkit** sidebar dropdown:
 **Connections** (`/ssh/connections`) saves host, port, username and an auth
 source (none, a saved credential, a password or a private key), and
-**Terminal** (`/ssh/terminal`) opens a browser terminal.
+**Terminal** (`/ssh/terminal`) opens a browser terminal in a 75%-width,
+75%-height container. A tab bar manages several independent SSH sessions: pick
+a saved connection and press **New session**, switch with the session buttons,
+or end the active one with **End session**. Session ids are kept in the browser
+and the URL, so a refresh reattaches to the same panel-owned ssh process.
 
 The core registers a generic WebSocket bridge, `/ws/plugin/<key>/<path>`,
 which resolves the plugin key through the DB registry and calls an async
