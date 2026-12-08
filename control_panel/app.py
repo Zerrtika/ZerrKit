@@ -43,6 +43,7 @@ try:
     import host
     import logging_setup
     import marketplace
+    import node_deploy
     import nodes
     import paths
     import scheduler
@@ -65,7 +66,7 @@ try:
 except ImportError:  # when imported as a package (python -m control_panel.app)
     from . import (
         ai, auth, cache, central_logger, db, host, logging_setup, marketplace,
-        nodes, paths, scheduler, settings, version,
+        node_deploy, nodes, paths, scheduler, settings, version,
     )
     from loguru import logger
     from .marketplace import MarketplaceError
@@ -90,6 +91,8 @@ MAX_UPLOAD_BYTES = 21 * 1024 * 1024
 PLUGIN_ACTIONS = {"enable", "disable", "uninstall", "configure"}
 
 app = Sanic("ZerrKit")
+# Set by main(); used to tell a node worker where to report job results.
+_PANEL_URL: str = ""
 app.config.MOTD = False
 # TouchUp rewrites route source with inspect.getsource(); source files are not
 # available in the frozen one-file build, so keep it off in every launch mode.
@@ -2127,6 +2130,8 @@ async def settings_page(request):
                 f'<td>{"Yes" if node["enabled"] else "No"}</td>'
                 '<td><button type="button" class="btn btn-xs" '
                 f'data-node-ping="{html.escape(node["key"], quote=True)}">Ping</button> '
+                '<button type="button" class="btn btn-xs" '
+                f'data-node-command="{html.escape(node["key"], quote=True)}">Command</button> '
                 '<button type="button" class="btn btn-xs btn-error" '
                 f'data-node-delete="{html.escape(node["key"], quote=True)}">Remove</button></td></tr>'
             )
@@ -2136,9 +2141,19 @@ async def settings_page(request):
             '<tbody>' + "".join(node_rows) + '</tbody></table></div>'
             if node_rows else '<p class="text-sm opacity-70">No Docker nodes registered yet.</p>'
         )
+        ssh_rows = node_deploy.ssh_connections()
+        if ssh_rows:
+            ssh_options = ['<option value="">Choose a saved connection…</option>'] + [
+                f'<option value="{html.escape(item["name"], quote=True)}">'
+                f'{html.escape(item["name"])} — {html.escape(item["host"])}</option>'
+                for item in ssh_rows
+            ]
+        else:
+            ssh_options = ['<option value="">No SSH Toolkit connections saved</option>']
         return _render_page(
             TEMPLATES / "settings.html",
             {
+                "{{SSH_OPTIONS}}": "".join(ssh_options),
                 "{{BIND_HOST}}": html.escape(settings.bind_host(), quote=True),
                 "{{SIDEBAR_OPTIONS}}": (
                     '<option value="1" selected>Open</option><option value="0">Collapsed</option>'
@@ -2830,7 +2845,33 @@ async def api_nodes_save(request):
             })
         except ValueError as exc:
             return _json({"ok": False, "message": str(exc)})
-        return _json({"ok": True, "message": f"Saved node {node['name']}.", "node": node})
+        stored = nodes.find_node(node["key"]) or node
+        url = _PANEL_URL or node_deploy.panel_url(
+            settings.bind_host(), int(os.environ.get("CONTROL_PANEL_PORT", "8765"))
+        )
+        bootstrap = node_deploy.bootstrap_command(stored, url)
+        message = f"Saved node {node['name']}."
+        if _field(form, "deploy") == "1":
+            connection = _field(form, "ssh_connection")
+            deploy_ok = False
+            if not connection:
+                message += " Choose a saved SSH connection to deploy automatically."
+            else:
+                result = await _work(node_deploy.deploy_via_ssh, stored, connection, url, 180)
+                deploy_ok = bool(result["ok"])
+                message += (" " if deploy_ok else " Deployment failed: ") + result["message"]
+            return _json({"ok": True, "message": message, "bootstrap": bootstrap,
+                          "node": node, "deploy_ok": deploy_ok})
+        return _json({"ok": True, "message": message, "node": node, "bootstrap": bootstrap})
+    if action == "command":
+        stored = nodes.find_node(_field(form, "key"))
+        if stored is None:
+            return _json({"ok": False, "message": "Node not found."})
+        url = _PANEL_URL or node_deploy.panel_url(
+            settings.bind_host(), int(os.environ.get("CONTROL_PANEL_PORT", "8765"))
+        )
+        return _json({"ok": True, "message": "Copy this command onto the node.",
+                      "bootstrap": node_deploy.bootstrap_command(stored, url)})
     if action == "delete":
         removed = await _work(nodes.delete, _field(form, "key"))
         return _json({"ok": removed,
@@ -3131,6 +3172,8 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.workers <= 16:
         parser.error("--workers must be between 1 and 16")
     args.host = args.host or settings.bind_host()
+    global _PANEL_URL
+    _PANEL_URL = node_deploy.panel_url(args.host, args.port)
     logging_setup.configure(verbose=args.verbose or None)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, _interrupt)

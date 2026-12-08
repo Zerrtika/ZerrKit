@@ -148,13 +148,10 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/settings/bind-host` | Save bind IP, restart server, redirect to new address |
 | POST | `/settings/sidebar` | Save `open=1\|0`; JSON response when `Accept: application/json` |
 | GET | `/api/nodes` | Registered Docker nodes with display names and worker URLs (secrets omitted) |
-| POST | `/api/nodes` | `action=save\|delete\|ping` with node `key`, `name`, `url`, `token`, `enabled` |
+| POST | `/api/nodes` | `action=save\|delete\|ping\|command` with node `key`, `name`, `url`, `token`, `enabled`; `save` also accepts `ssh_connection` and `deploy=1` |
 | POST | `/api/node/ping` | Signed health check a Docker worker can use to verify the panel link |
 | POST | `/api/nodes/result` | Go worker result (`run_id`, `ok`, `message`, `output`) with node headers |
 
-The panel calls a node's worker at `POST /api/node/docker` with signed headers;
-that endpoint is served by `zerrkit_worker`, not by the panel. The fixed body is
-`action`, `project`, optional `compose`, `env`, `files` and `lines`.
 | POST | `/scheduler` | Create job: `name`, `job_type`, `interval`, `config` (JSON), `enabled`; redirect to `/scheduler` |
 | POST | `/scheduler/<id>/edit` | Save a job with the same fields |
 | POST | `/scheduler/<id>/delete` | Delete a job and its run log |
@@ -168,6 +165,14 @@ that endpoint is served by `zerrkit_worker`, not by the panel. The fixed body is
 | POST | `/api/ssh` | `action=list\|get\|save\|delete\|kill`; `kill` ends the panel-owned SSH process for a `sid` (SSH Toolkit plugin) |
 | POST | `/api/ssh/settings` | `action=save\|reset\|get` for the terminal theme (SSH Toolkit plugin) |
 | WS | `/ws/plugin/<key>/<path>` | Generic trusted-plugin WebSocket bridge; login required when auth is on, 404-like close for disabled/unknown keys. SSH Toolkit uses `/ws/plugin/ssh_toolkit/terminal?sid=&connection=` |
+
+`action=command` returns a ready-to-run `docker run` command for installing the
+worker on that host manually. `save` with `deploy=1` and an `ssh_connection`
+name (from SSH Toolkit) installs it over SSH instead; both responses include
+that command. The panel itself calls a node's worker at `POST /api/node/docker`
+with signed headers; that endpoint is served by `zerrkit_worker`, not by the
+panel. The fixed body is `action`, `project`, optional `compose`, `env`, `files`
+and `lines`.
 
 ### Shared live poll
 

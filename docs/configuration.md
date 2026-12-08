@@ -155,6 +155,16 @@ registry. The worker accepts signed calls at `/api/node/ping` and
 match. Only fixed Compose actions (`up`, `down`, `restart`, `stop`, `start`,
 `status`, `logs`) are sent; project and file names are validated on both sides.
 
+Adding a node offers two ways to install the worker, with no core panel on the
+node. With SSH Toolkit installed and enabled, select a saved key-based
+connection and check **Deploy the worker on this host now over SSH**: the panel
+runs a fixed `docker run` command on that host through `ssh` (no shell, no
+arbitrary command). Password-only SSH connections cannot be automated this way.
+Alternatively, click **Show manual install command** to copy the same one-line
+`docker run` command and run it on the host yourself. The command publishes port
+8787, mounts the Docker socket and embeds the node key and secret — keep it
+private and firewall the port.
+
 Docker Toolkit offers **Deploy to node** / **Down on node** buttons on each
 Compose project, and Reverse Proxy Toolkit has a **Deploy to Docker node**
 selector plus a default node in its global settings. A scheduled job of type

@@ -210,7 +210,9 @@
             Register a remote Docker host running a ZerrKit worker. Give it a display
             name of your choice; the worker URL and shared secret are stored here,
             never in a URL from the browser. Toolkits deploy containers on a node by
-            key. Nodes are Docker hosts, not additional panels.
+            key. Nodes are Docker hosts, not additional panels. After saving, you can
+            deploy the worker automatically through a saved SSH Toolkit connection or
+            copy a one-line install command and run it on the host yourself.
           </p>
           {{NODES_HTML}}
           <form id="node-form" class="grid gap-2 md:grid-cols-2">
@@ -228,9 +230,24 @@
                      maxlength="256" placeholder="at least 16 characters"></label>
             <label class="label cursor-pointer justify-start gap-2"><input type="checkbox"
               class="checkbox" id="node-enabled" checked><span class="label-text">Enabled</span></label>
+            <label class="form-control md:col-span-2"><span class="label-text">SSH connection (saved in SSH Toolkit, optional)</span>
+              <select class="select select-sm w-full" id="node-ssh">{{SSH_OPTIONS}}</select></label>
+            <label class="label cursor-pointer justify-start gap-2 md:col-span-2">
+              <input type="checkbox" class="checkbox" id="node-deploy">
+              <span class="label-text">Deploy the worker on this host now over SSH</span></label>
             <button type="submit" class="btn btn-sm btn-primary w-fit">Save node</button>
           </form>
           <p id="node-message" class="text-xs text-base-content/60"></p>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="btn btn-xs" id="node-command">Show manual install command</button>
+            <span class="text-xs text-base-content/60">Runs only the worker on the node — no ZerrKit core app.</span>
+          </div>
+          <div id="node-bootstrap-box" class="hidden">
+            <label class="form-control"><span class="label-text">Worker install command (contains the shared secret — keep it private; firewall port 8787)</span>
+              <textarea class="textarea textarea-sm w-full font-mono text-xs" id="node-bootstrap"
+                        rows="4" readonly spellcheck="false"></textarea></label>
+            <button type="button" class="btn btn-xs mt-1" id="node-copy">Copy command</button>
+          </div>
         </div>
       </section>
 
@@ -255,11 +272,22 @@
     <script>
       (function () {
         const message = document.getElementById('node-message');
+        const bootstrap = document.getElementById('node-bootstrap');
+        const bootstrapBox = document.getElementById('node-bootstrap-box');
+        const saved = sessionStorage.getItem('zbcNodeMessage');
+        if (saved && message) message.textContent = saved;
+        sessionStorage.removeItem('zbcNodeMessage');
         async function post(fields) {
           const response = await fetch('/api/nodes', {
             method: 'POST', body: new URLSearchParams(fields)
           });
           return response.json();
+        }
+        function showCommand(text) {
+          if (!bootstrap || !bootstrapBox) return;
+          bootstrap.value = text || '';
+          bootstrapBox.classList.remove('hidden');
+          bootstrap.scrollIntoView({ block: 'nearest' });
         }
         document.getElementById('node-form').addEventListener('submit', async function (event) {
           event.preventDefault();
@@ -268,10 +296,41 @@
             key: document.getElementById('node-key').value,
             url: document.getElementById('node-url').value,
             token: document.getElementById('node-token').value,
-            enabled: document.getElementById('node-enabled').checked ? '1' : '0'
+            enabled: document.getElementById('node-enabled').checked ? '1' : '0',
+            ssh_connection: document.getElementById('node-ssh').value,
+            deploy: document.getElementById('node-deploy').checked ? '1' : '0'
           });
           if (message) message.textContent = result.message || '';
-          if (result.ok) location.reload();
+          if (result.ok) {
+            sessionStorage.setItem('zbcNodeMessage', result.message || 'Node saved.');
+            location.reload();
+          }
+        });
+        document.getElementById('node-command').addEventListener('click', async function () {
+          const key = document.getElementById('node-key').value;
+          if (!key) {
+            if (message) message.textContent = 'Enter the node key (or pick a node below) first.';
+            return;
+          }
+          const result = await post({ action: 'command', key: key });
+          if (message) message.textContent = result.message || '';
+          if (result.ok) showCommand(result.bootstrap);
+        });
+        document.querySelectorAll('[data-node-command]').forEach(function (button) {
+          button.addEventListener('click', async function () {
+            const result = await post({ action: 'command', key: button.dataset.nodeCommand });
+            if (message) message.textContent = result.message || '';
+            if (result.ok) showCommand(result.bootstrap);
+          });
+        });
+        document.getElementById('node-copy').addEventListener('click', function () {
+          if (!bootstrap) return;
+          bootstrap.select();
+          navigator.clipboard.writeText(bootstrap.value).then(function () {
+            if (message) message.textContent = 'Command copied.';
+          }).catch(function () {
+            if (message) message.textContent = 'Press Ctrl+C to copy the selected command.';
+          });
         });
         document.querySelectorAll('[data-node-ping]').forEach(function (button) {
           button.addEventListener('click', async function () {
