@@ -188,7 +188,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.3)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.4)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not

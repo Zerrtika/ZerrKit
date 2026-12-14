@@ -179,7 +179,7 @@ Compose file editor post to the `/api/docker/*` JSON bridges (`service`,
 stay in the POST body through the bridge above. See [plugins.md](plugins.md)
 for details.
 
-**Reverse Proxy Toolkit** (`reverse_proxy_toolkit`, 0.1.3) groups `/proxy/caddy`,
+**Reverse Proxy Toolkit** (`reverse_proxy_toolkit`, 0.1.4) groups `/proxy/caddy`,
 `/proxy/haproxy` and `/proxy/settings` under `group: "Reverse Proxy Toolkit"`
 and uses the `/api/proxy/*` JSON bridges for config, files, deployment,
 containers and global settings. It depends on Docker Toolkit and can
