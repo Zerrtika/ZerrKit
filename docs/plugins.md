@@ -188,17 +188,20 @@ list is a responsive card grid with one card per row; no HTML tables remain.
 - A `home_widgets` hook adds a homepage card with daemon state and container
   counts, refreshed every five seconds.
 
-### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.2)
+### Reverse Proxy Toolkit (`reverse_proxy_toolkit`, 0.1.3)
 
 Pages: `/proxy/caddy`, `/proxy/haproxy`, `/proxy/settings`, plus
 `/api/proxy/{config,files,deploy,container,settings}`. Nginx and Traefik are not
 implemented. The manifest declares `dependencies: ["docker_toolkit"]`, so that
 plugin must be installed and enabled first.
 
-- Both proxy pages have a port selector, an env editor, an additional-file
-  browser (`extra/` mounted read-only into the container) and a native config
-  editor (`Caddyfile` / `haproxy.cfg`) with highlighting, advisory lint and
-  autocomplete. The HAProxy keyword list covers `resolvers` sections.
+- Both proxy pages have a bind IP field for the published ports (default
+  `0.0.0.0`, which publishes on every host interface; a host address such as
+  `10.99.0.2` restricts publishing to that address and is written into the
+  Compose mappings as `ip:host:container`), a port selector, an env editor, an
+  additional-file browser (`extra/` mounted read-only into the container) and a
+  native config editor (`Caddyfile` / `haproxy.cfg`) with highlighting, advisory
+  lint and autocomplete. The HAProxy keyword list covers `resolvers` sections.
 - Caddy plugins are Go module paths (optionally `@version`) turned into
   `xcaddy build --with` lines in a generated Dockerfile; without plugins the
   stock `caddy:2` image is used.

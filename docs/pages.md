@@ -179,12 +179,14 @@ Compose file editor post to the `/api/docker/*` JSON bridges (`service`,
 stay in the POST body through the bridge above. See [plugins.md](plugins.md)
 for details.
 
-**Reverse Proxy Toolkit** (`reverse_proxy_toolkit`, 0.1.2) groups `/proxy/caddy`,
+**Reverse Proxy Toolkit** (`reverse_proxy_toolkit`, 0.1.3) groups `/proxy/caddy`,
 `/proxy/haproxy` and `/proxy/settings` under `group: "Reverse Proxy Toolkit"`
 and uses the `/api/proxy/*` JSON bridges for config, files, deployment,
 containers and global settings. It depends on Docker Toolkit and can
 **deploy to a remote Docker node** configured in Settings → Nodes: the generated
 Compose project (with host-relative bind paths) is sent to that node's worker.
+Each proxy page has a **Bind IP** field (default `0.0.0.0`, all host
+interfaces; a host IP such as `10.99.0.2` publishes only there).
 Docker Toolkit 0.0.21 adds a **Single container on node** form (the default
 deployment) and **Deploy Compose to node** / **Down Compose on node** buttons on
 each Compose project card.
