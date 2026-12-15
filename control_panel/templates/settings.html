@@ -149,6 +149,62 @@
 
       <section class="card card-border bg-base-100">
         <div class="card-body gap-3">
+          <h3 class="card-title text-base">Spider web scraping</h3>
+          <p class="text-sm text-base-content/60">
+            Save one <a class="link" href="https://spider.cloud/" target="_blank"
+            rel="noopener noreferrer">Spider</a> API key for plugins that fetch page
+            metadata. Bookmarks uses it to render JavaScript pages and pass bot
+            checks; with the key left empty those plugins fall back to a plain HTTP
+            fetch.
+          </p>
+          <p class="text-xs">Status: <strong>{{SPIDER_STATUS}}</strong></p>
+          <form method="post" action="/settings/spider" class="flex flex-col gap-2">
+            <label class="form-control w-full max-w-md">
+              <span class="label-text">API key</span>
+              <input class="input input-sm w-full font-mono" type="password" name="api_key"
+                     placeholder="{{SPIDER_KEY_PLACEHOLDER}}" autocomplete="off" maxlength="4096">
+              <span class="label-text-alt">Leave blank to keep the saved key. Create one at
+                <a class="link" href="https://spider.cloud/api-keys/" target="_blank"
+                rel="noopener noreferrer">spider.cloud/api-keys</a>.</span>
+            </label>
+            <div class="grid gap-2 md:grid-cols-3">
+              <label class="form-control"><span class="label-text">Return format</span>
+                <select class="select select-sm w-full" name="return_format">{{SPIDER_FORMATS}}</select></label>
+              <label class="form-control"><span class="label-text">Request timeout (s)</span>
+                <input class="input input-sm w-full" type="number" name="timeout" min="5" max="120"
+                       value="{{SPIDER_TIMEOUT}}"></label>
+              <label class="form-control"><span class="label-text">Max content (characters)</span>
+                <input class="input input-sm w-full" type="number" name="max_chars" min="1000"
+                       max="200000" value="{{SPIDER_MAX_CHARS}}"></label>
+            </div>
+            <div class="flex flex-wrap gap-4">
+              <label class="label cursor-pointer justify-start gap-2">
+                <input type="checkbox" class="checkbox checkbox-sm" name="readability"
+                       value="1"{{SPIDER_READABILITY}}><span class="label-text">Readability mode</span></label>
+              <label class="label cursor-pointer justify-start gap-2">
+                <input type="checkbox" class="checkbox checkbox-sm" name="cache" value="1"{{SPIDER_CACHE}}>
+                <span class="label-text">Use Spider cache</span></label>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="submit" class="btn btn-sm btn-primary w-fit">Save Spider settings</button>
+              <button type="submit" formaction="/settings/spider/test"
+                      class="btn btn-sm btn-outline w-fit" title="Tests the saved key; save a new key first">Test saved key</button>
+            </div>
+          </form>
+          <form method="post" action="/settings/spider/clear">
+            <button type="submit" class="btn btn-sm btn-error btn-outline w-fit"
+                    {{SPIDER_REMOVE_DISABLED}}>Remove key</button>
+          </form>
+          <p class="text-xs text-base-content/60">
+            The key is stored in the panel database, masked after saving and never
+            sent anywhere except Spider. The endpoint is fixed to
+            <code>https://api.spider.cloud</code>.
+          </p>
+        </div>
+      </section>
+
+      <section class="card card-border bg-base-100">
+        <div class="card-body gap-3">
           <h3 class="card-title text-base">Redis / Valkey cache</h3>
           <p class="text-sm text-base-content/60">
             Optional shared cache for update checks, the plugin catalog and AI models.

@@ -30,7 +30,7 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/plugins/<key>/configure` | Plugin settings form |
 | GET | `/auth/setup?next=/path` | First-run administrator setup (only while no password exists) |
 | GET | `/auth/login?next=/path` | Sign-in form (authentication is enabled by default) |
-| GET | `/settings` | Bind address, authentication, CORS, central logger, cache, storage, named nodes (Nodes card) and sidebar settings |
+| GET | `/settings` | Bind address, authentication, CORS, central logger, Spider scraping, cache, storage, named nodes (Nodes card) and sidebar settings |
 | GET | `/maintenance?refresh=1` | App version/update card only (linked as "Update" in the Maintenance menu) |
 | GET | `/applog` | App log viewer (last 200 lines + Load more) plus log housekeeping (current/old logs, clear old logs) |
 | GET | `/scheduler` | Scheduler: job CRUD and task list (last run + result per job) |
@@ -47,6 +47,10 @@ also covers plugin pages whose plugin has been disabled or uninstalled.
 | GET | `/firewall/engines` | Engine availability, management switches and install actions (Firewall Toolkit plugin, Linux only) |
 | GET | `/firewall/iptables\|ufw\|nftables` | Zones/chains, rules, add form and disabled-rule list per engine (Firewall Toolkit plugin, Linux only) |
 | GET | `/credentials/vault` | Credential list, add/edit forms and password/key generators (Credentials Toolkit plugin, when enabled) |
+| GET | `/bookmarks/list?q=&tag=&sort=&dir=` | Bookmark cards, tag filters, search and the create/edit form (Bookmarks plugin, when enabled) |
+| GET | `/bookmarks/settings?provider=` | AI provider/model, Spider toggle, model cost hints and search-index tools (Bookmarks plugin, when enabled) |
+| GET | `/wiki/pages?q=&id=&mode=` | Page list, search, rendered Markdown viewer and Markdown/AI editor (Wiki plugin, when enabled) |
+| GET | `/wiki/settings?provider=` | AI model/prompt, local or S3 storage and search-index tools (Wiki plugin, when enabled) |
 | GET | `/ssh/connections` | Saved SSH connections and the add/edit form (SSH Toolkit plugin, when enabled) |
 | GET | `/ssh/settings` | Default remote shell and terminal theme settings (SSH Toolkit plugin, when enabled) |
 | GET | `/ssh/terminal?connection=<name>` | Browser terminal; reuses the session id in local storage (SSH Toolkit plugin, when enabled) |
@@ -100,6 +104,8 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | GET | `/api/firewall/status` | Firewall widget snapshot: `distro`, `engines` (`enabled`, `available`, `version`, `rule_count`, `zone_count`, `disabled`), `total_rules` (Firewall Toolkit plugin, Linux only) |
 | GET | `/api/ssh/credentials` | Credential names/usernames offered as SSH auth sources: `available`, `credentials` (SSH Toolkit plugin) |
 | GET | `/api/ssh/settings` | Terminal settings, theme names and font choices (SSH Toolkit plugin) |
+| GET/POST | `/api/bookmarks` | Bookmarks actions: `list`, `get`, `save`, `delete`, `fetch_metadata`, `fetch_ai`, `compile_index`, `save_settings`, `status`; JSON `ok`, optional `bookmarks`/`bookmark`/`data`/index stats (Bookmarks plugin) |
+| GET/POST | `/api/wiki` | Wiki actions: `list`, `get`, `save`, `delete`, `preview`, `enhance`, `save_settings`, `test_storage`, `migrate_storage`, `compile_index`, `status`; JSON `ok`, optional `pages`/`page`/`html`/index stats (Wiki plugin) |
 | GET | `/api/gaming-performance/processes?refresh=1` | Running processes as `{pid, name}`; JSON `ok`, `processes` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/sample` | Latest sample, history, settings and `presentmon` flag; JSON `ok`, `monitoring` (Win11GamingToolkit plugin) |
 | GET | `/api/gaming-performance/settings?action=toggle\|process\|interval\|install_presentmon\|presence\|leave&...` | Save on/off, PID/name or interval, start PresentMon's fixed winget install, or keep/stop page-scoped monitoring via a heartbeat; JSON `ok`, `message` (Win11GamingToolkit plugin) |
@@ -145,6 +151,9 @@ the local DB on the server; they are masked in HTML and absent from JSON.
 | POST | `/settings/cors` | Save `enabled` and a comma-separated `origins` allowlist; redirect to `/settings` |
 | POST | `/settings/central-logger` | Save `enabled`, `host` (IP/domain), `port`, `source` and `token` (blank keeps the saved one), then reconfigure the loguru sink; redirect to `/settings` |
 | POST | `/settings/central-logger/test` | Send one test entry to the submitted host/port/token without saving; redirect to `/settings` with the result |
+| POST | `/settings/spider` | Save the Spider `api_key` (blank keeps the saved one), `return_format`, `timeout`, `max_chars`, `readability` and `cache`; redirect to `/settings` |
+| POST | `/settings/spider/test` | Scrape `https://example.com` with the saved key and report the result; redirect to `/settings` |
+| POST | `/settings/spider/clear` | Remove the saved Spider key and keep the scrape defaults; redirect to `/settings` |
 | POST | `/settings/bind-host` | Save bind IP, restart server, redirect to new address |
 | POST | `/settings/sidebar` | Save `open=1\|0`; JSON response when `Accept: application/json` |
 | GET | `/api/nodes` | Registered Docker nodes with display names and worker URLs (secrets omitted) |

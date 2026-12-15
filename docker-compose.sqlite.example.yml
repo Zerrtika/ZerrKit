@@ -19,6 +19,7 @@ services:
     volumes:
       - ./runtime:/app/runtime
       - ./logs:/app/logs
+      - ./plugins:/app/plugins
       # Docker Toolkit manages the host daemon through its socket. This grants
       # root-equivalent host access — omit the mount if you do not need it.
       - /var/run/docker.sock:/var/run/docker.sock

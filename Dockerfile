@@ -23,7 +23,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN mkdir -p runtime/logs logs
+RUN mkdir -p plugins runtime/logs logs
 
 # The app binds to 127.0.0.1 by default on a host. Inside a container it must
 # listen on all interfaces for Docker port publishing to work; publish the

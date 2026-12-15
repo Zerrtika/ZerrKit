@@ -25,6 +25,6 @@ services:
       # socket grants root-equivalent host access — enable authentication in
       # Settings and keep this port on a trusted network.
       - /var/run/docker.sock:/var/run/docker.sock
-      # Optional: mount a host plugins/ directory to keep installed plugins.
-      # - ./plugins:/app/plugins
+      # Keep installed plugin folders across rebuilds.
+      - ./plugins:/app/plugins
 

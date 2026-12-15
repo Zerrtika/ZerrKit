@@ -64,7 +64,9 @@ also get a per-request Content-Security-Policy: scripts must be same-origin or
 carry a fresh nonce (injected into every inline `<script>`), while existing
 inline event attributes remain allowed through `script-src-attr 'unsafe-inline'`
 until plugins are refactored. Styles need `unsafe-inline` because the vendored
-Tailwind browser build injects them at runtime.
+Tailwind browser build injects them at runtime. Images may come from this
+origin, a `data:` URI or HTTP/HTTPS, so plugins can render remote bookmark
+icons and previews.
 
 ## Central logging (optional, loguru by default)
 
@@ -91,6 +93,32 @@ form without saving them.
 
 Changing the settings reconfigures the sink immediately; a restart is not
 needed. Disabling the bridge removes the sink but keeps the saved token.
+
+## Spider web scraping (optional)
+
+The **Spider web scraping** card on `/settings` stores one
+[Spider](https://spider.cloud/) API key plus the scrape defaults used by
+plugins that fetch page metadata (Bookmarks today):
+
+| Setting | Meaning |
+| --- | --- |
+| API key | Saved in the `settings` table, masked on the page and never returned by an API or written to a log; blank keeps the current key |
+| Return format | `markdown`, `text` or `raw`; metadata fetching overrides it per request |
+| Request timeout | 5–120 seconds passed to Spider as `request_timeout` |
+| Max content | 1,000–200,000 characters kept from each response |
+| Readability / cache | Spider's `readability` and `cache` flags |
+
+The endpoint is fixed to `https://api.spider.cloud/scrape`; no request value can
+change the host. `spider.py` calls it with the saved key, returns errors instead
+of raising, and caps the response at 8 MB. "Test connection" scrapes
+`https://example.com` so a bad key or an empty credit balance shows up
+immediately. Removing the key keeps the scrape defaults; plugins then fall back
+to a plain HTTP fetch.
+
+Plugins never copy the key into their own state: they import the core
+`spider` module and read `config()`/`scrape()` from there, so one saved key
+serves the whole panel. AI metadata uses the separate AI Manager key, not the
+Spider key.
 
 ## Shared cache (optional, in-memory by default)
 

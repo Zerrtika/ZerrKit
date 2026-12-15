@@ -87,6 +87,29 @@ WebSocket bridge (below); the terminal page keeps a session id in local
 storage so a browser refresh or a fresh login reattaches to the same remote
 process.
 
+Bookmarks has two HTML pages (`/bookmarks/list` and `/bookmarks/settings`) and
+one JSON bridge (`/api/bookmarks`). Its pages declare no `nav` and no `group`:
+the core would otherwise add "List" and "Settings" as flat links, so the
+plugin's `sidebar` hook renders one **Bookmarks** dropdown directly below
+**Plugins** and marks its active link itself. The list page is server-rendered
+from GET parameters (`q`, repeated `tag`, `sort`, `dir`) and edits post to the
+JSON bridge (`list`, `get`, `save`, `delete`, `fetch_metadata`, `fetch_ai`,
+`compile_index`, `save_settings`, `status`). The settings page saves the AI
+provider/model and the Spider toggle through the same bridge with an AJAX call,
+and compiles the search index on demand. See
+[plugins.md](plugins.md#bookmarks-bookmarks-010) for the metadata, AI and index
+details.
+
+Wiki follows the same pattern with two HTML pages (`/wiki/pages`,
+`/wiki/settings`) and one JSON bridge (`/api/wiki`). Its `sidebar` hook declares
+`"order": 0`, so the **Wiki** dropdown renders directly below **Plugins** and
+before the unordered Bookmarks fragment. `/wiki/pages` has a search bar, a page
+list and a rendered-Markdown viewer; `?mode=new` and `?mode=edit&id=…` show the
+Markdown editor with a debounced live preview, per-run prompt and AI enhance
+buttons. Actions are fixed names (`list`, `get`, `save`, `delete`, `preview`,
+`enhance`, `save_settings`, `test_storage`, `migrate_storage`, `compile_index`,
+`status`). See [plugins.md](plugins.md#wiki-wiki-010) for storage and AI details.
+
 Win11GamingToolkit keeps its three tool sets in isolated modules loaded by
 `pages.py`, but declares them in one manifest: seven HTML pages and four JSON
 handlers. Its performance HTML handler builds the controls and eight graph cards

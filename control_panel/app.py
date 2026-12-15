@@ -48,6 +48,7 @@ try:
     import paths
     import scheduler
     import settings
+    import spider
     import version
     from loguru import logger
     from marketplace import MarketplaceError
@@ -66,7 +67,7 @@ try:
 except ImportError:  # when imported as a package (python -m control_panel.app)
     from . import (
         ai, auth, cache, central_logger, db, host, logging_setup, marketplace,
-        node_deploy, nodes, paths, scheduler, settings, version,
+        node_deploy, nodes, paths, scheduler, settings, spider, version,
     )
     from loguru import logger
     from .marketplace import MarketplaceError
@@ -122,7 +123,7 @@ def _content_security_policy(nonce: str) -> str:
         "frame-ancestors 'none'; form-action 'self'; "
         f"script-src 'self' 'nonce-{nonce}'; "
         "script-src-attr 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; "
         "font-src 'self' data:; connect-src 'self'"
     )
 
@@ -491,11 +492,17 @@ def _nav(active: str, plugin_pages: list[dict]) -> str:
         ),
     )
 
+    # The sidebar hook sits directly below Plugins; Bookmarks uses it for its
+    # own top-level dropdown. Kept outside the f-string so the double braces
+    # survive to _render_hooks().
+    sidebar_hook = "{{HOOK:sidebar}}"
+
     return f"""    <div class="flex min-h-full flex-col items-start bg-base-200 is-drawer-close:w-14 is-drawer-open:w-72">
       <ul class="menu w-full grow">
         <li class="menu-title"><span class="is-drawer-close:hidden">Navigation</span></li>
 {item("/", "Home", "home", home)}
 {plugins_menu}
+{sidebar_hook}
 {item("/ai", "AI Manager", "ai", sparkles)}
 {item("/scheduler", "Scheduler", "scheduler", clock)}
 {toolkits_menu}
@@ -1906,6 +1913,39 @@ def _test_central_logger(form: dict[str, list[str]]) -> HTTPResponse:
     return _flash(ok, message, "/settings")
 
 
+def _save_spider(form: dict[str, list[str]]) -> HTTPResponse:
+    try:
+        state = spider.save(
+            _field(form, "api_key"),
+            _field(form, "return_format", "markdown"),
+            _field(form, "timeout", "30"),
+            _field(form, "readability") not in {"", "0"},
+            _field(form, "cache") not in {"", "0"},
+            _field(form, "max_chars", "20000"),
+        )
+    except ValueError as exc:
+        logger.warning("Spider settings rejected: {}", exc)
+        return _flash(False, str(exc), "/settings")
+    # Never log the key itself — only whether a key is now saved.
+    logger.info(
+        "Saved Spider settings ({})",
+        "key present" if state["configured"] else "no key",
+    )
+    return _flash(True, "Saved Spider API settings.", "/settings")
+
+
+def _test_spider(_form_data: dict[str, list[str]]) -> HTTPResponse:
+    ok, message = spider.test_connection()
+    logger.info("Spider test: {}", message)
+    return _flash(ok, message, "/settings")
+
+
+def _clear_spider(_form_data: dict[str, list[str]]) -> HTTPResponse:
+    spider.clear_key()
+    logger.info("Removed the saved Spider API key")
+    return _flash(True, "Removed the saved Spider API key.", "/settings")
+
+
 # --- GET routes ---------------------------------------------------------------
 
 @app.get("/auth/setup")
@@ -2103,6 +2143,22 @@ async def settings_page(request):
                 central_status += " (no ingest token saved)"
         else:
             central_status = "Disabled - loguru local file only"
+        spider_state = spider.config()
+        if spider_state["configured"]:
+            spider_status = (
+                f"Configured - key {spider_state['masked_key']}"
+                + (f", updated {spider_state['updated_at']}" if spider_state["updated_at"] else "")
+            )
+        else:
+            spider_status = "Not configured - add an API key to scrape pages through Spider"
+        spider_formats = "".join(
+            f'<option value="{name}"'
+            f'{" selected" if name == spider_state["return_format"] else ""}>'
+            f"{name}</option>"
+            for name in spider.FORMATS
+        )
+        spider_readability = " checked" if spider_state["readability"] else ""
+        spider_cache = " checked" if spider_state["cache"] else ""
         disable_form = (
             '<form method="post" action="/settings/auth/disable">'
             '<button type="submit" class="btn btn-sm btn-outline btn-error w-fit">'
@@ -2178,6 +2234,16 @@ async def settings_page(request):
                     central["token_masked"] or "new ingest token", quote=True
                 ),
                 "{{CENTRAL_STATUS}}": html.escape(central_status),
+                "{{SPIDER_STATUS}}": html.escape(spider_status),
+                "{{SPIDER_FORMATS}}": spider_formats,
+                "{{SPIDER_TIMEOUT}}": str(spider_state["timeout"]),
+                "{{SPIDER_MAX_CHARS}}": str(spider_state["max_chars"]),
+                "{{SPIDER_READABILITY}}": spider_readability,
+                "{{SPIDER_CACHE}}": spider_cache,
+                "{{SPIDER_KEY_PLACEHOLDER}}": html.escape(
+                    spider_state["masked_key"] or "sk-...", quote=True
+                ),
+                "{{SPIDER_REMOVE_DISABLED}}": "" if spider_state["configured"] else " disabled",
                 "{{CACHE_STATUS}}": cache_backend,
                 "{{CACHE_OPTIONS}}": cache_options,
                 "{{CACHE_URL}}": html.escape(str(cache_state["url"]), quote=True),
@@ -2530,6 +2596,21 @@ async def save_central_logger(request):
 @app.post("/settings/central-logger/test")
 async def test_central_logger(request):
     return await _work(_test_central_logger, _form(request))
+
+
+@app.post("/settings/spider")
+async def save_spider(request):
+    return await _work(_save_spider, _form(request))
+
+
+@app.post("/settings/spider/test")
+async def test_spider(request):
+    return await _work(_test_spider, _form(request))
+
+
+@app.post("/settings/spider/clear")
+async def clear_spider(request):
+    return await _work(_clear_spider, _form(request))
 
 
 @app.post("/settings/bind-host")

@@ -41,21 +41,23 @@ except ImportError:  # when control_panel/ is on sys.path (python control_panel/
 
 ROOT = app_root()
 
-# Plugins live in the sibling plugin repository (``zerrkit_plugins/plugins``)
-# so that plugin files can be committed independently of the app. Standalone
-# installs (e.g. the Docker image) fall back to ``zerrkit/plugins``; an explicit
-# environment override is available for custom layouts.
-SIBLING_PLUGIN_ROOT = ROOT.parent / "zerrkit_plugins"
+# Plugins are installed into ``plugins/`` at the app root: next to the control
+# panel in a source checkout, next to the executable in a frozen build and
+# ``/app/plugins`` in the container. The folder is created on demand so a fresh
+# checkout, a packaged build and a Docker volume all work unmodified. Standalone
+# installs and mounted volumes use the same layout, and ``ZBCP_PLUGINS_ROOT``
+# overrides the parent for custom layouts.
 _override = os.environ.get("ZBCP_PLUGINS_ROOT", "").strip()
-PLUGIN_ROOT = (
-    Path(_override).resolve() if _override else
-    (SIBLING_PLUGIN_ROOT if SIBLING_PLUGIN_ROOT.is_dir() else ROOT)
-)
+PLUGIN_ROOT = Path(_override).resolve() if _override else ROOT
 PLUGINS_DIR = PLUGIN_ROOT / "plugins"
+try:
+    PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
+except OSError as exc:  # read-only install root: stay importable, warn loudly
+    logger.warning("Cannot create plugin directory {}: {}", PLUGINS_DIR, exc)
 
 
 def plugin_directory(rel_dir: str) -> Path:
-    """Resolve a DB ``rel_dir`` under the plugin repository root, safely."""
+    """Resolve a DB ``rel_dir`` under the plugin root, safely."""
     path = (PLUGIN_ROOT / rel_dir).resolve()
     if not path.is_relative_to(PLUGIN_ROOT.resolve()):
         raise PluginError(f"Plugin path escapes the plugin repository: {rel_dir!r}")
@@ -221,8 +223,8 @@ _SEED_DB: str | None = None
 def ensure_seeded() -> None:
     """Initialise the DB and run legacy migrations once per process and DB.
 
-    Plugins are marketplace packages in the sibling ``zerrkit_plugins``
-    repository. No plugin row is created here; the gaming-toolkit migration only
+    Plugins are marketplace packages installed under ``plugins/`` at the app
+    root. No plugin row is created here; the gaming-toolkit migration only
     consolidates rows from earlier installs. Called from most plugin lookups, so
     the migrations must not repeat on every request thread.
     """
@@ -316,6 +318,19 @@ def plugin_hooks(name: str) -> list[dict[str, Any]]:
         hook = declared.get(name)
         if isinstance(hook, dict):
             hooks.append({"key": row["key"], "hook": name, **hook})
+
+    # Hooks may declare an explicit order. Ordered fragments come first
+    # (ascending), unordered ones keep the plugin-key order after them.
+    def sort_key(item: dict[str, Any]) -> tuple[int, int, str]:
+        if "order" in item:
+            try:
+                order = int(item["order"])
+            except (TypeError, ValueError):
+                order = 99
+            return (0, order, str(item["key"]))
+        return (1, 0, str(item["key"]))
+
+    hooks.sort(key=sort_key)
     return hooks
 
 
@@ -553,6 +568,11 @@ def _hook_map(value: Any) -> dict[str, dict[str, Any]]:
             raise PluginError(f"hooks.{name} must be an object.")
         template = _relative_path(entry.get("template"), f"hooks.{name}.template")
         clean: dict[str, Any] = {"template": template}
+        if entry.get("order") not in (None, ""):
+            order = entry["order"]
+            if isinstance(order, bool) or not isinstance(order, int) or not 0 <= order <= 99:
+                raise PluginError(f"hooks.{name}.order must be an integer between 0 and 99.")
+            clean["order"] = order
         if entry.get("handler") not in (None, ""):
             handler = _text(entry["handler"], f"hooks.{name}.handler", limit=60, required=True)
             if not HANDLER_RE.match(handler):

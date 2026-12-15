@@ -30,8 +30,9 @@ and bind address are managed in Settings or via environment variables.
   dropdown (plugins can add items via the `toolkits` hook; the dropdown is
   hidden when neither contributes anything) and template hooks; System Monitor
   adds `/resources`, `/processes` and the CPU/RAM navbar badge.
-- Core tooling: AI Manager, an app log viewer, settings and a maintenance page
-  that checks this repository for updates.
+- Core tooling: AI Manager, saved Spider web-scraping credentials, an app log
+  viewer, settings and a maintenance page that checks this repository for
+  updates.
 - Core scheduler with local, Redis Streams and worker transports, remote Docker
   nodes with signed container-deployment calls, a trusted-plugin WebSocket
   bridge and optional Sanic workers (`--workers`). Adding a node deploys a
@@ -75,6 +76,8 @@ and bind address are managed in Settings or via environment variables.
 | **Database Toolkit** | Windows, Linux, macOS | MySQL/MariaDB, PostgreSQL and MongoDB containers: schemas/users, a linted SQL editor and scheduled backups. Requires Docker Toolkit. |
 | **Firewall Toolkit** | Linux | iptables, UFW and nftables engine detection, zones/chains, validated rules and restore of disabled rules. |
 | **Credentials Toolkit** | Windows, Linux, macOS | Save named credentials with username, optional password and optional RSA/Ed25519/ECDSA key; generate passwords and keys. No homepage widget. |
+| **Bookmarks** | Windows, Linux, macOS | Save links with title, description, tags and an icon; fetch metadata from the page or with the AI Manager model, optionally through Spider; filter by tags, sort and search a compiled index. Its sidebar dropdown sits below Plugins. |
+| **Wiki** | Windows, Linux, macOS | Markdown documentation pages with live preview, AI-assisted editing with per-run prompts, local or S3-compatible storage and a compiled search index. Its sidebar dropdown sits directly below Plugins. |
 | **SSH Toolkit** | Windows, Linux, macOS | Saved SSH connections and a browser terminal with persistent sessions, shell-style key handling and optional Credentials Toolkit auth sources. No homepage widget. |
 
 Install any of them from `/plugins/marketplace` in one click. Older Windows
@@ -106,8 +109,9 @@ disable it only on a trusted network.
      `ZKIT_SCHEDULER_TRANSPORT=worker` and a configured Redis/Valkey cache.
 3. Open <http://127.0.0.1:8765> and create the administrator on first launch. A
    port can be passed as the first argument to the launchers (default `8765`).
-4. For marketplace plugins, keep `zerrkit_plugins` as a sibling folder
-   (override with `ZBCP_PLUGINS_ROOT`), or upload archives at `/plugins/install`.
+4. Plugins install into `plugins/` beside the app; the folder is created on
+   first start (`ZBCP_PLUGINS_ROOT` moves it), or upload archives at
+   `/plugins/install`.
 
 ### Via executable
 

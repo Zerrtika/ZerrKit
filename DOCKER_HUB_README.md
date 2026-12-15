@@ -86,12 +86,13 @@ working-tree changes), with OCI `org.opencontainers.image.*` metadata labels
 
 | Container path | Purpose |
 | --- | --- |
-| `/app/runtime` | PostgreSQL (default when reachable) or SQLite fallback (`control_panel.db`) database, plus service state and service logs; select/connect with `ZKIT_DB_*` |
+| `/app/runtime` | PostgreSQL (default when reachable) or SQLite fallback (`control_panel.db`) database, plus service state, plugin runtime data and service logs; select/connect with `ZKIT_DB_*` |
 | `/app/logs` | Application logs |
+| `/app/plugins` | Installed plugin folders (created on start) |
 
-Mount both to keep state across rebuilds. Installed plugins live in the sibling
-`zerrkit_plugins` repository, which is not included in this image; use the
-marketplace on a host install if you need plugins.
+Mount them to keep state and plugins across rebuilds. The image ships no
+plugins; install them from `/plugins/marketplace` or upload an archive at
+`/plugins/install`.
 
 ## Environment variables
 

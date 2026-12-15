@@ -38,8 +38,8 @@ A typical remote `version.json`:
 
 An app update (`git pull --ff-only`, then restart) only replaces tracked code,
 templates and static assets. `runtime/` (the SQLite DB, service logs and
-service state) and `logs/` are gitignored, and the sibling plugin repository is
-outside `zerrkit/`. Settings (bind IP, sidebar, auth, cache), AI keys, plugin
+service state), `logs/` and the installed `plugins/` folder are gitignored and
+live at the app root, so an update leaves them untouched. Settings (bind IP, sidebar, auth, cache), AI keys, plugin
 rows, scheduler jobs and their run logs, and all plugin runtime data therefore
 survive. The restart clears in-memory caches and the login throttle; Redis/Valkey
 data survives when that cache is enabled.
@@ -48,12 +48,11 @@ A marketplace plugin update stops a running service, replaces the plugin
 folder, then restores the user-editable DB fields (`name`, `description`,
 `host`, `port`, `start_timeout`, `config`, `enabled`) from the old row. Manifest
 fields (version, launchers, requirements, pages, hooks, dependencies) come from
-the new archive. State written under
-`zerrkit_plugins/runtime/plugin_data/<key>/` — Docker Toolkit settings and
-Compose projects, Reverse Proxy Toolkit state and projects, DDNS Toolkit
-endpoints/secrets, and Win11GamingToolkit `monitor.json` / `dns_settings.json` —
-is never deleted by uninstall; older in-folder copies are migrated on first
-load. SimpleReverseProxy's `.panel-config.json` is regenerated from the saved
+the new archive. State written under `runtime/plugin_data/<key>/` — Docker
+Toolkit settings and Compose projects, Reverse Proxy Toolkit state and projects,
+DDNS Toolkit endpoints/secrets, and Win11GamingToolkit `monitor.json` /
+`dns_settings.json` — is never deleted by uninstall; older in-folder copies are
+migrated on first load. SimpleReverseProxy's `.panel-config.json` is regenerated from the saved
 DB config on the next start.
 
 Known caveats:
@@ -70,8 +69,8 @@ Known caveats:
 `/plugins/marketplace` lists plugins from the official plugin repository and
 any custom repositories you add on the same page. The official catalog is tried
 at `marketplace.json` in the fixed GitHub repository; when the remote is
-unreachable it uses the sibling `zerrkit_plugins/marketplace.json` checkout and
-its local `archives/*.zip`, and finally lists `.zip` files in the repository
+unreachable it uses a local `marketplace.json` at the app root and its local
+`archives/*.zip`, and finally lists `.zip` files in the repository
 root and `archives/` through the GitHub contents API. Each catalog is cached for
 ten minutes; **Refresh catalog** or `?refresh=1` forces a new fetch of all of
 them.

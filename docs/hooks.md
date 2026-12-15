@@ -25,9 +25,12 @@ plugin-specific HTML in the core.
    it calls `plugins.plugin_hooks(name)`, loads the plugin's `pages.py`, calls
    the optional handler with the request query dict, replaces tokens in the
    plugin's hook template, and inserts the result.
-4. Multiple plugins registered for the same hook are concatenated in plugin key
-   order. Enabled plugins only. If a plugin is disabled, the marker renders as
-   an empty string. A failing handler/template is logged and skipped.
+4. Multiple plugins registered for the same hook are concatenated by plugin key
+   order. Enabled plugins only. A hook entry may set `"order": 0` (0–99) to be
+   placed before unordered fragments, in ascending order; this is why Wiki
+   renders directly below **Plugins** even though Bookmarks also registers the
+   `sidebar` hook. If a plugin is disabled, the marker renders as an empty
+   string. A failing handler/template is logged and skipped.
 
 The fragment may contain its own `<script>` tag; System Monitor's navbar hook
 uses one to register a `window.zbcLive.on('app_usage', ...)` handler. Values
@@ -40,13 +43,19 @@ disabled.
 | Hook | Template location | Provider | Purpose |
 | --- | --- | --- | --- |
 | `navbar` | `zerrkit_plugins/plugins/system_monitor/navbar_usage.html` | System Monitor | Live CPU/RAM badge beside the backend status badge |
+| `sidebar` | `plugins/bookmarks/sidebar.html` | Bookmarks | Top-level sidebar dropdown (just below **Plugins**) with the plugin's own **List** and **Settings** links; the hook fragment highlights its active link and opens itself |
+| `sidebar` | `plugins/wiki/sidebar.html` | Wiki | Top-level **Wiki** dropdown with **Pages** and **Settings**; declares `"order": 0`, so it renders immediately below **Plugins** and before the unordered Bookmarks fragment |
 | `home_widgets` | `zerrkit_plugins/plugins/simplereverseproxy/home_widget.html`, `zerrkit_plugins/plugins/docker_toolkit/home_widget.html`, `zerrkit_plugins/plugins/reverse_proxy_toolkit/home_widget.html`, `zerrkit_plugins/plugins/ddns_toolkit/home_widget.html`, `zerrkit_plugins/plugins/database_toolkit/home_widget.html`, `zerrkit_plugins/plugins/firewall_toolkit/home_widget.html` | SimpleReverseProxy, Docker Toolkit + Reverse Proxy Toolkit, DDNS Toolkit, Database Toolkit, Firewall Toolkit | Service/status cards on the homepage (all use the same 1/2/3 column layout) |
 | `toolkits` | any template declared by the plugin, e.g. `toolkits.html` | any enabled plugin | Extra `<li>` items inside the sidebar's **Toolkits** dropdown, for toolkit links that do not come from `pages` with a `group`; the dropdown is hidden when no group or hook supplies items |
 
 Core markers: `control_panel/templates/page.html` in the navbar `navbar-end`
 element, `control_panel/templates/index.html` in the `plugin-widgets`
-section below the service widget grid, and the `{{HOOK:toolkits}}` marker that
-`app._nav()` places inside the Toolkits dropdown `<ul>`. A `toolkits` fragment
+section below the service widget grid, the `{{HOOK:toolkits}}` marker that
+`app._nav()` places inside the Toolkits dropdown `<ul>`, and the
+`{{HOOK:sidebar}}` marker directly after the **Plugins** dropdown in the same
+menu. A `sidebar` fragment is one `<li>` with a nested `<details>` menu; it may
+include a small `<script>` that marks the active child link, because the core
+cannot know which plugin page the hook belongs to. A `toolkits` fragment
 must contain one or more `<li>` elements (for example a nested `<details>` menu
 of `<a href>` links), not a bare `<a>` or wrapper `<div>`. The page shell marks
 the active link and opens its submenus in JavaScript, so hook handlers do not

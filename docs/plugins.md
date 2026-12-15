@@ -1,11 +1,15 @@
 # Plugins
 
-A plugin is a folder `plugins/<key>/` in the sibling `zerrkit_plugins/`
-repository, with a `plugin.json` manifest. Installing it registers the folder in
-SQLite. There are no built-in plugins: `plugins.ensure_seeded()` only initialises
-the DB and runs legacy migrations, once per process and database.
-`plugins.plugin_directory()` resolves a DB `rel_dir` safely under the plugin
-repository root.
+A plugin is a folder `plugins/<key>/` under the app root — beside
+`control_panel/` in a source checkout, beside the executable in a packaged
+build and `/app/plugins` in the container — with a `plugin.json` manifest.
+The folder is created on start when it is missing; `ZBCP_PLUGINS_ROOT`
+overrides its parent for custom layouts, and a Docker volume or bind mount can
+replace it. Installing a plugin registers the folder in SQLite. There are no
+built-in plugins: `plugins.ensure_seeded()` only initialises the DB and runs
+legacy migrations, once per process and database.
+`plugins.plugin_directory()` resolves a DB `rel_dir` safely under that plugin
+root.
 
 ## Manifest fields
 
@@ -84,6 +88,12 @@ in [updates.md](updates.md).
   plugin that saves a credential name, username, optional password and optional
   SSH-style key (RSA, Ed25519 or ECDSA). It can generate strong passwords and
   key pairs with `ssh-keygen`. See its section below.
+- **Bookmarks** (`bookmarks`): cross-platform dashboard plugin that saves links
+  with title, description, tags and an icon, fetches metadata (optionally with
+  AI and Spider), and searches a compiled index. See its section below.
+- **Wiki** (`wiki`): cross-platform dashboard plugin with a Markdown editor,
+  live preview, AI-assisted editing with per-run prompts, local or S3-compatible
+  page storage and a compiled search index. See its section below.
 - **SSH Toolkit** (`ssh_toolkit`): cross-platform dashboard plugin with a
   browser terminal backed by Sanic WebSockets, saved connections and sessions
   that survive tab refresh/re-login. See its section below.
@@ -182,7 +192,7 @@ list is a responsive card grid with one card per row; no HTML tables remain.
   `docker compose`. Only registered keys are accepted and both sides validate
   names and paths.
 - **Persistence**: settings, volumes and Compose projects live in
-  `zerrkit_plugins/runtime/plugin_data/docker_toolkit/` (override with
+  `runtime/plugin_data/docker_toolkit/` (override with
   `ZBCP_DATA_DIR` in frozen builds), outside the plugin folder, so marketplace
   updates keep them; older in-folder files are migrated on first load.
 - A `home_widgets` hook adds a homepage card with daemon state and container
@@ -206,7 +216,7 @@ plugin must be installed and enabled first.
   `xcaddy build --with` lines in a generated Dockerfile; without plugins the
   stock `caddy:2` image is used.
 - Saving regenerates the Compose project in the persistent
-  `zerrkit_plugins/runtime/plugin_data/reverse_proxy_toolkit/projects/` folder;
+  `runtime/plugin_data/reverse_proxy_toolkit/projects/` folder;
   Deploy runs `docker compose up -d`, and status polls every five seconds. All
   Compose calls go through a cached command probe that uses the standalone
   `docker-compose` binary when the Compose plugin is absent (common on Alpine).
@@ -280,7 +290,7 @@ empty platform launchers) that manages dynamic-DNS endpoints. It declares the
   persisted and shown on the homepage card (enabled endpoint count and last
   sync/result) and in the job's run log.
 - **Persistence**: settings, endpoints and environment variables live in
-  `zerrkit_plugins/runtime/plugin_data/ddns_toolkit/settings.json`
+  `runtime/plugin_data/ddns_toolkit/settings.json`
   (`ZBCP_DATA_DIR` override), outside the plugin folder so marketplace updates
   preserve them; older in-folder files are migrated on load.
 
@@ -342,7 +352,7 @@ Backups use `mysqldump`/`mariadb-dump`, `pg_dump` and `mongodump --archive`
 inside the container and stream straight to a file; restore pipes the saved
 file back into the matching client. Settings, Compose projects, saved queries
 and backup files live in
-`zerrkit_plugins/runtime/plugin_data/database_toolkit/` (`ZBCP_DATA_DIR`
+`runtime/plugin_data/database_toolkit/` (`ZBCP_DATA_DIR`
 override), so marketplace updates preserve them. Its `home_widgets` hook adds
 a homepage card with the schema count and storage size per enabled engine,
 refreshed every five seconds from `/api/database/status`.
@@ -378,7 +388,7 @@ All operations are fixed argv lists with `shell=False`, addresses go through
 `ipaddress`, ports and identifiers are range-checked, and rules are resolved
 against the current snapshot — request text never reaches a shell. State
 (managed flags and disabled rules) lives in
-`zerrkit_plugins/runtime/plugin_data/firewall_toolkit/` (`ZBCP_DATA_DIR`
+`runtime/plugin_data/firewall_toolkit/` (`ZBCP_DATA_DIR`
 override). The `home_widgets` card shows each enabled engine and its active
 rule count, refreshed every five seconds from `/api/firewall/status`.
 
@@ -397,6 +407,88 @@ the POST bridge; list responses never contain secrets. State lives in
 `runtime/plugin_data/credentials_toolkit/credentials.json` with owner-only
 permissions where supported, so marketplace updates preserve it. It declares no
 homepage widget.
+
+## Bookmarks (`bookmarks`, 0.1.0)
+
+A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
+launchers) that saves links with a title, short description, tags, an icon and
+timestamps. It renders one **Bookmarks** dropdown directly below **Plugins**
+through the `sidebar` hook; the pages themselves declare no `nav` so they do
+not also appear as flat links. Declaring `group` would put them inside
+Toolkits, which is not where a bookmark manager belongs.
+
+- **List** (`/bookmarks/list`) shows one card per bookmark with its icon,
+  clickable title, URL, description and tags. Creation and editing share one
+  form; each card has **Edit** and **Delete**. The form accepts an icon as an
+  image URL, a CSS class (rendered inside a theme `<i>`) or a local image
+  upload (read as a data URI in the browser, 200 KB maximum). Tags are stored
+  as typed and compared case-insensitively.
+- **Metadata fetch**: **Fetch data** reads the page title, description,
+  keywords, icon and Open Graph tags. When a Spider API key is configured and
+  the plugin setting is on, it goes through the core `spider` module; otherwise
+  (or when Spider fails) it uses a plain HTTP fetch with the same parser.
+  **Fetch data via AI** sends the page text to the model configured on the
+  settings page and fills title, description and 3–6 tags. Its button is
+  disabled while no model is selected or the chosen AI provider has no key.
+- **Settings** (`/bookmarks/settings`) selects an AI provider from the core AI
+  Manager and a model id, with a catalogue datalist and a hint table of three
+  tiers (budget, general, most accurate) showing input/output prices and an
+  approximate USD cost per fetch. It also toggles Spider scraping and shows
+  whether a Spider key exists (managed on the core Settings page). The search
+  index card shows document/term counts and can rebuild `index.json`.
+- **Search and sort**: the list sorts by last update, creation date or name in
+  either direction and filters by any number of tag checkboxes (all selected
+  tags must match). Free-text search uses the compiled index over title,
+  description, tags and URL with exact and prefix term matches; the index is
+  rebuilt after every save, delete or id-set change, and on demand.
+- **AI and Spider credentials are not duplicated.** The plugin reads the AI
+  endpoint/key from the AI Manager and the Spider key/settings from the core
+  `spider` module, so a key is saved once for the whole panel. Only the
+  provider id, model id and Spider on/off flag live in
+  `runtime/plugin_data/bookmarks/settings.json`.
+- **Persistence**: `bookmarks.json`, `settings.json` and `index.json` live in
+  `runtime/plugin_data/bookmarks/` (`ZBCP_DATA_DIR` override), outside the
+  plugin folder, so marketplace updates keep them. Bookmark count is capped at
+  5000.
+
+## Wiki (`wiki`, 0.1.0)
+
+A platform-independent dashboard plugin (`type: widget`, `port: 0`, empty
+launchers) for Markdown documentation. Its `sidebar` hook declares
+`"order": 0`, so the **Wiki** dropdown renders directly below **Plugins**; its
+pages declare no `nav`, so they do not also appear as flat links.
+
+- **Pages** (`/wiki/pages`) shows a searchable page list beside the selected
+  page rendered from Markdown, with **Edit** and **Delete**. `?mode=new` and
+  `?mode=edit&id=…` open the editor: a Markdown textarea with a debounced live
+  preview and an AI panel. The preview is rendered server-side by a small,
+  dependency-free Markdown engine (headings, lists, tables, block quotes,
+  fenced code, links, images and inline emphasis). Raw HTML is escaped and
+  unsafe URL schemes such as `javascript:` are not turned into links.
+- **AI editing**: **Enhance with AI** sends the page and a prompt to the model
+  chosen on the settings page, then replaces the editor text; **Undo AI edit**
+  restores the previous text. The prompt box is prefilled from the default
+  prompt but is never saved: edits there apply to that run only. The presets
+  fill the run prompt with readability, shortening, humanizer and ADHD-friendly
+  instructions. The button is disabled when no model is selected or the chosen
+  AI Manager provider has no key. AI edits are capped at 80,000 characters per
+  run and return only Markdown.
+- **Settings** (`/wiki/settings`) chooses the AI provider/model, default prompt
+  and storage. The model catalogue comes from the AI Manager with budget,
+  general and most-accurate hints plus an approximate cost for a typical
+  8,000-character page.
+- **Storage**: pages and the index live locally in
+  `runtime/plugin_data/wiki/` (`pages.json`, `index.json`), or in an
+  S3-compatible bucket as `<prefix>/pages.json` and `<prefix>/index.json`.
+  Endpoint, region, bucket, access key, secret key, prefix and path-style
+  addressing are configured on the settings page; settings and the secret stay
+  local in `settings.json` with owner-only permissions. The plugin implements
+  SigV4 in the standard library (no third-party client), supports path-style and
+  virtual-host addressing, and offers **Test storage** (PUT/GET/DELETE probe)
+  and **Copy local pages to S3** (only when the bucket has no `pages.json`).
+- **Search**: `/wiki/pages?q=…` uses a compiled index over titles, Markdown
+  headings and page content with exact and prefix matches. It is rebuilt after
+  every save or delete and can be rebuilt from the settings page.
 
 ## SSH Toolkit (`ssh_toolkit`, 0.2.1)
 

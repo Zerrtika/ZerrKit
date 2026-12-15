@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 runtime/
 logs/
+plugins/
 *.log
 .panel-config.json
 build/

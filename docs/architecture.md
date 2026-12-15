@@ -6,6 +6,7 @@
 | --- | --- |
 | `control_panel/app.py` | HTTP routes, HTML assembly, template rendering, hook/page dispatch, server entry point |
 | `control_panel/ai.py` | AI Manager: provider definitions, key validation/masking, model fetch, cache and sorting |
+| `control_panel/spider.py` | Saved Spider API key/defaults and the fixed-endpoint scrape call used by plugins |
 | `control_panel/scheduler.py` | Job-type registry, interval dispatch, local/Redis Streams transport, execution and bounded run logs |
 | `control_panel/worker.py` | Dedicated Python job worker: consumes queued job ids without an HTTP server |
 | `control_panel/nodes.py` | Docker node registry: display name, key, worker URL, shared secret and signed Compose calls |
@@ -161,8 +162,10 @@ backend is chosen once at startup; switching it does not migrate data.
   `cache_url`, `cache_ttl`, `plugin_repositories` (JSON list of custom catalogs),
   `node_registry` (named nodes), `scheduler_transport` (`local`, `stream` or
   `worker`), `central_logger_enabled`, `central_logger_host`,
-  `central_logger_port`, `central_logger_token`, `central_logger_source`.
-  Legacy `<plugin_key>_seeded` rows are removed by `db.init_db()`.
+  `central_logger_port`, `central_logger_token`, `central_logger_source`,
+  `spider_api_key`, `spider_settings` (JSON scrape defaults) and
+  `spider_updated_at`. Legacy `<plugin_key>_seeded` rows are removed by
+  `db.init_db()`.
 - `ai_keys`: one row per AI provider (`provider`, `api_key`, `base_url`,
   `updated_at`). Keys are plain text in this local DB; `ai.py` masks them for
   display and never puts them in a response or a log line.
@@ -260,8 +263,9 @@ update requires a panel restart to load new code. No request data reaches the
 subprocess.
 
 `marketplace.catalog()` reads `marketplace.json` from the plugin repository,
-then the sibling `zerrkit_plugins/marketplace.json` checkout when offline, and
-finally lists `.zip` files through the GitHub contents API. Only HTTPS URLs on
+then a local `marketplace.json` copied to the app root (a plugin-repository
+checkout placed there works offline), and finally lists `.zip` files through the
+GitHub contents API. Only HTTPS URLs on
 GitHub hosts are followed, downloads are size-capped and the same
 `plugins.install_from_zip()` validation applies. `/plugins/marketplace` shows
 catalog versions beside installed ones and badges entries whose platforms
