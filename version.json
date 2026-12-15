@@ -1,4 +1,4 @@
 {
-  "version": "0.1.1",
-  "notes": "Nodes are now remote Docker hosts: a signed worker deploys and manages Compose projects there. Nodes are no longer peer panels; Reverse Proxy Toolkit and Docker Toolkit can deploy to them."
+  "version": "0.1.2",
+  "notes": "Plugins now install under the app root. Settings gains a saved Spider web-scraping key and defaults, and the new Bookmarks and Wiki plugins add link metadata/AI fetch and Markdown documentation with AI editing."
 }

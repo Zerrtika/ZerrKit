@@ -5,7 +5,7 @@
 # The port stays on the host loopback; keep it there unless you add TLS.
 services:
   zerrkit:
-    image: zerrtika/zerrkit:0.1.1
+    image: zerrtika/zerrkit:0.1.2
     container_name: zerrkit
     restart: unless-stopped
     depends_on: []
